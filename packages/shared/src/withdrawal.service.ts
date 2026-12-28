@@ -18,8 +18,12 @@ export interface CreateWithdrawalInput {
   idempotencyKey: string;
   operatorSecret: string;
   validTtlLedgers?: number;
-  /** Optional ML-DSA-44 post-quantum seed for Tier-2 dual-control payouts above hot cap */
+  /** Optional explicit valid_until_ledger (required when passing a pre-signed offline pqSignatureHex) */
+  validUntilLedger?: number;
+  /** Optional ML-DSA-44 post-quantum seed (local demo mode) */
   pqSeedHex?: string;
+  /** Optional pre-signed offline ML-DSA-44 signature (4840 hex chars) — air-gapped production mode */
+  pqSignatureHex?: string;
 }
 
 export interface WithdrawalRecord {
@@ -225,7 +229,8 @@ export class WithdrawalService {
     }
 
     const latestLedger = await this.rpc.getLatestLedger();
-    const validUntilLedger = latestLedger + (input.validTtlLedgers ?? 60);
+    const validUntilLedger =
+      input.validUntilLedger ?? latestLedger + (input.validTtlLedgers ?? 60);
 
     await this.db.query(
       `UPDATE withdrawal_requests
@@ -234,18 +239,20 @@ export class WithdrawalService {
       [validUntilLedger, withdrawal.id],
     );
 
-    const submitRes = input.pqSeedHex
-      ? await this.rpc.submitVaultPayoutPq({
-          vaultContractId: meta.contract_id,
-          operatorSecret: input.operatorSecret,
-          requestIdHex: withdrawal.requestIdHex,
-          sacContractId: meta.sac_contract_id,
-          destinationAddress: withdrawal.destinationAddress,
-          amount: BigInt(withdrawal.amount),
-          validUntilLedger,
-          pqSeedHex: input.pqSeedHex,
-        })
-      : await this.rpc.submitVaultPayout({
+    const submitRes =
+      input.pqSignatureHex || input.pqSeedHex
+        ? await this.rpc.submitVaultPayoutPq({
+            vaultContractId: meta.contract_id,
+            operatorSecret: input.operatorSecret,
+            requestIdHex: withdrawal.requestIdHex,
+            sacContractId: meta.sac_contract_id,
+            destinationAddress: withdrawal.destinationAddress,
+            amount: BigInt(withdrawal.amount),
+            validUntilLedger,
+            pqSeedHex: input.pqSeedHex,
+            pqSignatureHex: input.pqSignatureHex,
+          })
+        : await this.rpc.submitVaultPayout({
           vaultContractId: meta.contract_id,
           operatorSecret: input.operatorSecret,
           requestIdHex: withdrawal.requestIdHex,

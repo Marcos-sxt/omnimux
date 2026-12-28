@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildPqUnpauseMessage,
   buildTier2PayoutMessage,
+  formatFixedUnits,
   generatePqTreasuryKeypair,
   parseSacEvent,
   signPqUnpause,
@@ -152,11 +153,14 @@ describe('CAP-67 / CAP-84 SAC Event Parser & ML-DSA-44 Post-Quantum Codec', () =
     expect(ignored?.direction).toBe('IGNORED');
   });
 
-  it('signs and verifies FIPS 204 ML-DSA-44 Tier-2 payout and PQ unpause messages', () => {
+  it('signs and verifies FIPS 204 ML-DSA-44 Tier-2 payout and PQ unpause messages with network_id domain separation', () => {
     const kp = generatePqTreasuryKeypair('07'.repeat(32));
     expect(kp.publicKey.length).toBe(1312);
+    expect(formatFixedUnits(250_000_000n, 7)).toBe('25.0000000');
+    expect(formatFixedUnits(1n, 7)).toBe('0.0000001');
 
     const payoutParams = {
+      networkPassphrase: 'Test SDF Network ; September 2015',
       vaultContractId: 'CDNWA2Y6DGIPOO2A4NVNRBBKF3RDAQK3ZCDWB66UHY2L7U2TE6C7NRUW',
       requestIdHex: 'aa'.repeat(32),
       sacContractId: 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC',
@@ -169,16 +173,33 @@ describe('CAP-67 / CAP-84 SAC Event Parser & ML-DSA-44 Post-Quantum Codec', () =
 
     const msg = buildTier2PayoutMessage(payoutParams);
     expect(verifyPqSignature(sig, msg, kp.publicKey)).toBe(true);
-    // Tampered amount must fail verification
+    // Tampered amount must fail
     const tamperedMsg = buildTier2PayoutMessage({ ...payoutParams, amount: 750_000_001n });
     expect(verifyPqSignature(sig, tamperedMsg, kp.publicKey)).toBe(false);
+    // Cross-network replay (Testnet -> Mainnet passphrase) must fail!
+    const crossNetMsg = buildTier2PayoutMessage({
+      ...payoutParams,
+      networkPassphrase: 'Public Global Stellar Network ; September 2015',
+    });
+    expect(verifyPqSignature(sig, crossNetMsg, kp.publicKey)).toBe(false);
 
     const unpauseParams = {
+      networkPassphrase: payoutParams.networkPassphrase,
       vaultContractId: payoutParams.vaultContractId,
       nonceHex: 'bb'.repeat(32),
       validUntilLedger: 6500000,
     };
     const uSig = signPqUnpause({ ...unpauseParams, pqSeedHex: kp.seedHex });
     expect(verifyPqSignature(uSig, buildPqUnpauseMessage(unpauseParams), kp.publicKey)).toBe(true);
+    expect(
+      verifyPqSignature(
+        uSig,
+        buildPqUnpauseMessage({
+          ...unpauseParams,
+          networkPassphrase: 'Public Global Stellar Network ; September 2015',
+        }),
+        kp.publicKey,
+      ),
+    ).toBe(false);
   });
 });

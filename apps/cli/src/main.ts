@@ -30,6 +30,8 @@ import {
   encodeMuxedContractAddress,
   fundTestnetAccount,
   loadConfig,
+  signPqUnpause,
+  signTier2PayoutPq,
 } from '@omnibus/shared';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -667,53 +669,64 @@ async function runDemo() {
       failureCode: wdWhilePaused.failureCode,
     });
 
-    // Return the 10 XLM from depositor so vault balance matches ledger again, ingest, and recover using POST-QUANTUM ML-DSA-44 unpause_pq()!
-    await submitSacTransfer(
+    // Return the swept 10 XLM directly from the allowlisted cold wallet back into the vault.
+    // Ingestion classifies direct inflows from vault.cold_wallet_address as COLD_REPLENISHMENT
+    // (audited in chain_events without creating a synthetic customer unassigned_deposits row).
+    if (!config.vaultColdWalletSecret) {
+      throw new Error('VAULT_COLD_WALLET_SECRET is required in .env to return swept Testnet funds');
+    }
+    const coldWalletKp = Keypair.fromSecret(config.vaultColdWalletSecret);
+    const coldReturnTx = await submitSacTransfer(
       rpcClient,
       config.stellarNetworkPassphrase,
       config.sacContractId,
-      depositor,
+      coldWalletKp,
       config.vaultContractId,
-      100_000_000n, // 10 XLM replenishment (note: will ingest as unassigned +10, so let's instead record the 10 XLM cold sweep adjustment or replenish cleanly)
+      100_000_000n, // 10 XLM cold replenishment back into omnibus vault
     );
-    // Actually: record the 10 XLM unassigned deposit via ingestion AND book compensating cold-sweep settlement so onChain == ledger == 100%!
-    await ingestion.ingestVaultOnce(vaultId);
+    console.log('Cold Wallet Replenishment (10 XLM) CONFIRMED:', coldReturnTx.txHash);
 
-    // Wait: after sweep (-10 XLM on-chain) and replenish (+10 XLM on-chain, +10 XLM ledger unassigned),
-    // on-chain is back to original while ledger rose by +10; let's instead book the audited 10 XLM cold-sweep entry cleanly
-    // OR replenish directly via depositor without ingesting -> wait: better! Let's record the 10 XLM cold-sweep outflow adjustment
-    // on the unassigned liability so accounting is 100% honest and balanced (0 divergence)!
-    const xlmAssetRow = await db.query<{ id: string }>(
-      `SELECT id FROM assets WHERE vault_id = $1 AND code = 'XLM'`,
+    const ingestReplenish = await ingestion.ingestVaultOnce(vaultId);
+    console.log('Replenishment ingestion stats (expected 0 new unassigned rows):', ingestReplenish);
+
+    // Verify 1:1 accounting integrity: UNASSIGNED_LIABILITY must match OPEN unassigned_deposits rows exactly
+    const openUnassigned = await db.query<{ cnt: string; total: string }>(
+      `SELECT COUNT(*)::text AS cnt, COALESCE(SUM(amount), 0)::text AS total
+       FROM unassigned_deposits
+       WHERE vault_id = $1 AND status = 'OPEN'`,
       [vaultId],
     );
-    await ledger.postEntry({
-      vaultId,
-      assetId: xlmAssetRow.rows[0].id,
-      entryType: 'ADJUSTMENT',
-      idempotencyKey: `cold-sweep-settle-${suffix}`,
-      referenceType: 'COLD_SWEEP',
-      referenceId: coldSweepTxHash ?? 'sweep',
-      metadata: { note: 'Audited cold-wallet sweep reconciliation entry' },
-      lines: [
-        { accountType: 'UNASSIGNED_LIABILITY', direction: 'DEBIT', amount: 100_000_000n },
-        { accountType: 'VAULT_ASSET', direction: 'CREDIT', amount: 100_000_000n },
-      ],
-    });
+    if (openUnassigned.rows[0]?.cnt !== '1' || openUnassigned.rows[0]?.total !== '100000000') {
+      throw new Error(
+        `Accounting mismatch: expected exactly 1 OPEN unassigned deposit of 10 XLM, got ${JSON.stringify(openUnassigned.rows[0])}`,
+      );
+    }
 
-    // Unpause using Protocol 30 ML-DSA-44 post-quantum signature (NO hot admin key needed!)
+    // Unpause using Protocol 30 ML-DSA-44 offline pre-signed signature (NO hot admin key needed!)
     let pqUnpauseTxHash: string;
     if (hasPq) {
       const latestL = await rpcClient.getLatestLedger();
+      const nonceHex = randomBytes(32).toString('hex');
+      const validUntilLedger = latestL + 60;
+      const offlineSigBytes = signPqUnpause({
+        networkPassphrase: config.stellarNetworkPassphrase,
+        vaultContractId: config.vaultContractId,
+        nonceHex,
+        validUntilLedger,
+        pqSeedHex: config.vaultPqSecretSeedHex,
+      });
       const pqUnpauseTx = await rpcClient.submitVaultUnpausePq({
         vaultContractId: config.vaultContractId,
         submitterSecret: config.vaultOperatorSecret,
-        nonceHex: randomBytes(32).toString('hex'),
-        validUntilLedger: latestL + 60,
-        pqSeedHex: config.vaultPqSecretSeedHex,
+        nonceHex,
+        validUntilLedger,
+        pqSignatureHex: Buffer.from(offlineSigBytes).toString('hex'),
       });
       pqUnpauseTxHash = pqUnpauseTx.txHash;
-      console.log('Vault recovered via ML-DSA-44 Post-Quantum unpause_pq() tx:', pqUnpauseTxHash);
+      console.log(
+        'Vault recovered via offline-signed ML-DSA-44 Post-Quantum unpause_pq() tx:',
+        pqUnpauseTxHash,
+      );
     } else {
       const unpauseTx = await rpcClient.submitVaultUnpause({
         vaultContractId: config.vaultContractId,
@@ -726,6 +739,8 @@ async function runDemo() {
     const reconFinal = await reconciliation.runForVault(vaultId, {
       autoPauseOnDivergence: true,
       pauseOnPositiveDivergence: false,
+      reingestBeforePause: () => ingestion.ingestVaultOnce(vaultId),
+      reconcileWithdrawalsBeforePause: () => withdrawals.reconcilePendingWithdrawals(),
       guardianSecret: config.vaultGuardianSecret,
     });
     console.log('Final multi-asset reconciliation after PQ recovery:', reconFinal.map((r) => ({
@@ -748,6 +763,7 @@ async function runDemo() {
       wdOverWindow: { status: wdOverWindow.status, failureCode: wdOverWindow.failureCode },
       wdValidTusdc,
       coldSweepTxHash,
+      coldReturnTxHash: coldReturnTx.txHash,
       concurrency: { reserved: concFulfilled.length, rejected: concRejected.length },
     };
 
@@ -797,19 +813,130 @@ async function main() {
     return;
   }
 
+  const opAuth: Record<string, string> = config.apiOperatorKey
+    ? { 'X-API-Key': config.apiOperatorKey }
+    : {};
+  const guardAuth: Record<string, string> = config.apiGuardianKey
+    ? { 'X-API-Key': config.apiGuardianKey }
+    : {};
+  const adminAuth: Record<string, string> = config.apiAdminKey
+    ? { 'X-API-Key': config.apiAdminKey }
+    : {};
+
+  if (cmd === 'pq-sign') {
+    const pqSeedHex = getFlag(args, '--seed') ?? config.vaultPqSecretSeedHex;
+    if (!pqSeedHex) {
+      throw new Error('Provide --seed <64-hex> or set VAULT_PQ_SECRET_SEED_HEX for offline ML-DSA-44 signing');
+    }
+    const vaultContractId = getFlag(args, '--vault') ?? config.vaultContractId;
+    if (!vaultContractId) {
+      throw new Error('Provide --vault <C...> or set VAULT_CONTRACT_ID');
+    }
+    if (sub === 'unpause') {
+      const nonceHex = getFlag(args, '--nonce') ?? randomBytes(32).toString('hex');
+      const validUntilLedger = Number(getFlag(args, '--valid-until'));
+      if (!Number.isInteger(validUntilLedger) || validUntilLedger <= 0) {
+        throw new Error('Usage: cli pq-sign unpause --valid-until <ledger> [--nonce <64-hex>] [--vault <C..>]');
+      }
+      const sigBytes = signPqUnpause({
+        networkPassphrase: config.stellarNetworkPassphrase,
+        vaultContractId,
+        nonceHex,
+        validUntilLedger,
+        pqSeedHex,
+      });
+      console.log(
+        JSON.stringify(
+          {
+            action: 'unpause_pq',
+            networkPassphrase: config.stellarNetworkPassphrase,
+            vaultContractId,
+            nonceHex,
+            validUntilLedger,
+            pqSignatureHex: Buffer.from(sigBytes).toString('hex'),
+          },
+          null,
+          2,
+        ),
+      );
+      return;
+    }
+    if (sub === 'payout') {
+      const requestIdHex = getFlag(args, '--request-id');
+      const sacContractId = getFlag(args, '--asset') ?? config.sacContractId;
+      const destinationAddress = getFlag(args, '--to');
+      const amountRaw = getFlag(args, '--amount');
+      const validUntilLedger = Number(getFlag(args, '--valid-until'));
+      if (!requestIdHex || !destinationAddress || !amountRaw || !Number.isInteger(validUntilLedger)) {
+        throw new Error(
+          'Usage: cli pq-sign payout --request-id <64-hex> --asset <C..> --to <G..|C..> --amount <int> --valid-until <ledger>',
+        );
+      }
+      const sigBytes = signTier2PayoutPq({
+        networkPassphrase: config.stellarNetworkPassphrase,
+        vaultContractId,
+        requestIdHex,
+        sacContractId,
+        destinationAddress,
+        amount: BigInt(amountRaw),
+        validUntilLedger,
+        pqSeedHex,
+      });
+      console.log(
+        JSON.stringify(
+          {
+            action: 'payout_pq_approved',
+            networkPassphrase: config.stellarNetworkPassphrase,
+            vaultContractId,
+            requestIdHex,
+            sacContractId,
+            destinationAddress,
+            amount: amountRaw,
+            validUntilLedger,
+            pqSignatureHex: Buffer.from(sigBytes).toString('hex'),
+          },
+          null,
+          2,
+        ),
+      );
+      return;
+    }
+    throw new Error('Usage: cli pq-sign <unpause|payout> ...');
+  }
+
   if (cmd === 'pause') {
     const reasonCode = getFlag(args, '--reason') ?? 'MANUAL';
-    console.log(JSON.stringify(await apiRequest(baseUrl, 'POST', '/v1/vault/pause', { reasonCode }), null, 2));
+    console.log(
+      JSON.stringify(
+        await apiRequest(baseUrl, 'POST', '/v1/vault/pause', { reasonCode }, guardAuth),
+        null,
+        2,
+      ),
+    );
     return;
   }
 
   if (cmd === 'unpause') {
-    console.log(JSON.stringify(await apiRequest(baseUrl, 'POST', '/v1/vault/unpause'), null, 2));
+    console.log(
+      JSON.stringify(await apiRequest(baseUrl, 'POST', '/v1/vault/unpause', {}, adminAuth), null, 2),
+    );
     return;
   }
 
   if (cmd === 'unpause-pq') {
-    console.log(JSON.stringify(await apiRequest(baseUrl, 'POST', '/v1/vault/unpause-pq'), null, 2));
+    const pqSignatureHex = getFlag(args, '--sig');
+    const nonceHex = getFlag(args, '--nonce');
+    const validUntilRaw = getFlag(args, '--valid-until');
+    const body = pqSignatureHex
+      ? { pqSignatureHex, nonceHex, validUntilLedger: Number(validUntilRaw) }
+      : {};
+    console.log(
+      JSON.stringify(
+        await apiRequest(baseUrl, 'POST', '/v1/vault/unpause-pq', body, adminAuth),
+        null,
+        2,
+      ),
+    );
     return;
   }
 
@@ -821,7 +948,13 @@ async function main() {
     }
     console.log(
       JSON.stringify(
-        await apiRequest(baseUrl, 'POST', '/v1/beneficiaries', { externalRef, displayName }),
+        await apiRequest(
+          baseUrl,
+          'POST',
+          '/v1/beneficiaries',
+          { externalRef, displayName },
+          opAuth,
+        ),
         null,
         2,
       ),
@@ -857,7 +990,13 @@ async function main() {
     const fromLedger = getFlag(args, '--from-ledger');
     console.log(
       JSON.stringify(
-        await apiRequest(baseUrl, 'POST', '/v1/ingestion/run', fromLedger ? { fromLedger: Number(fromLedger) } : {}),
+        await apiRequest(
+          baseUrl,
+          'POST',
+          '/v1/ingestion/run',
+          fromLedger ? { fromLedger: Number(fromLedger) } : {},
+          opAuth,
+        ),
         null,
         2,
       ),
@@ -872,9 +1011,11 @@ async function main() {
     const assetCode = getFlag(args, '--asset') ?? 'XLM';
     const key = getFlag(args, '--key') ?? `cli-${Date.now()}`;
     const tier2PqApproved = args.includes('--pq');
+    const pqSignatureHex = getFlag(args, '--pq-sig');
+    const validUntilRaw = getFlag(args, '--valid-until');
     if (!beneficiaryId || !destinationAddress || !amount) {
       throw new Error(
-        'Usage: cli withdraw --beneficiary <uuid> --to <G..> --amount <int> [--asset XLM|tUSDC] [--pq] [--key <key>]',
+        'Usage: cli withdraw --beneficiary <uuid> --to <G..> --amount <int> [--asset XLM|tUSDC] [--pq] [--pq-sig <hex> --valid-until <N>] [--key <key>]',
       );
     }
     console.log(
@@ -883,8 +1024,17 @@ async function main() {
           baseUrl,
           'POST',
           '/v1/withdrawals',
-          { beneficiaryId, assetCode, destinationAddress, amount, tier2PqApproved },
-          { 'Idempotency-Key': key },
+          {
+            beneficiaryId,
+            assetCode,
+            destinationAddress,
+            amount,
+            tier2PqApproved: tier2PqApproved || Boolean(pqSignatureHex),
+            ...(pqSignatureHex
+              ? { pqSignatureHex, validUntilLedger: Number(validUntilRaw) }
+              : {}),
+          },
+          { ...opAuth, 'Idempotency-Key': key },
         ),
         null,
         2,
@@ -894,7 +1044,13 @@ async function main() {
   }
 
   if (cmd === 'reconcile') {
-    console.log(JSON.stringify(await apiRequest(baseUrl, 'POST', '/v1/reconciliation/run'), null, 2));
+    console.log(
+      JSON.stringify(
+        await apiRequest(baseUrl, 'POST', '/v1/reconciliation/run', {}, guardAuth),
+        null,
+        2,
+      ),
+    );
     return;
   }
 
@@ -907,10 +1063,11 @@ Commands:
   balances                                                                       Show vault and multi-asset beneficiary balances
   ingest [--from-ledger <N>]                                                     Trigger event ingestion / replay
   withdraw --beneficiary <id> --to <G..> --amount <int> [--asset XLM] [--pq]     Request Tier-1 or Tier-2 ML-DSA-44 payout
+  pq-sign <unpause|payout> ...                                                   Air-gapped offline ML-DSA-44 signature generator
   reconcile                                                                      Run DoS-safe on-chain vs ledger reconciliation
   pause [--reason <CODE>]                                                        Pause vault on-chain
   unpause                                                                        Unpause vault on-chain (admin)
-  unpause-pq                                                                     Unpause vault via ML-DSA-44 post-quantum signature
+  unpause-pq [--sig <hex> --nonce <hex> --valid-until <N>]                       Unpause vault via ML-DSA-44 post-quantum signature
 `);
 }
 

@@ -467,6 +467,18 @@ a:hover {
   white-space: nowrap;
 }
 
+.alert-details {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  min-inline-size: 160px;
+  max-inline-size: 360px;
+}
+
+.alerts-table {
+  table-layout: auto;
+}
+
 @container (width < 580px) {
   .data-table,
   .data-table thead,

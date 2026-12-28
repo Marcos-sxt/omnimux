@@ -19,6 +19,7 @@
         </div>
         <div class="topbar-actions">
           <span id="vault-status-badge" class="badge badge-neutral">Loading…</span>
+          <button type="button" id="btn-api-key" class="btn btn-secondary" title="Optional role-scoped X-API-Key">API Key</button>
           <button type="button" id="btn-refresh" class="btn btn-secondary">Refresh</button>
           <button type="button" id="btn-ingest" class="btn btn-secondary">Run Ingestion</button>
           <button type="button" id="btn-reconcile" class="btn btn-primary">Reconcile</button>
@@ -241,6 +242,29 @@
           <div class="dialog-actions">
             <button type="button" class="btn btn-secondary" data-close-dialog="dialog-assign">Cancel</button>
             <button type="submit" class="btn btn-primary">Reclassify via Double-Entry</button>
+          </div>
+        </form>
+      </div>
+    </dialog>
+
+    <!-- Native modal dialog: Optional Role API Key -->
+    <dialog id="dialog-apikey" aria-labelledby="dialog-apikey-title" closedby="any">
+      <div class="dialog-body">
+        <h1 id="dialog-apikey-title">Configure Role API Key (X-API-Key)</h1>
+        <p class="muted">
+          Optional for local demo. When <code>API_OPERATOR_KEY</code>, <code>API_GUARDIAN_KEY</code>, or
+          <code>API_ADMIN_KEY</code> is set on the server, this key is stored in <code>sessionStorage</code>
+          for this browser tab and sent as <code>X-API-Key</code> on mutating requests.
+        </p>
+        <form id="form-apikey" class="dialog-form">
+          <label class="field">
+            <span>X-API-Key Value</span>
+            <input type="password" name="apiKey" autocomplete="off" placeholder="Leave blank to clear" autofocus />
+          </label>
+          <div class="dialog-actions">
+            <button type="button" id="btn-clear-apikey" class="btn btn-secondary">Clear</button>
+            <button type="button" class="btn btn-secondary" data-close-dialog="dialog-apikey">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save for Session</button>
           </div>
         </form>
       </div>

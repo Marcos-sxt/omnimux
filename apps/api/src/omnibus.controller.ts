@@ -4,9 +4,12 @@ import {
   Body,
   ConflictException,
   Controller,
+  GatewayTimeoutException,
   Get,
   Headers,
   HttpCode,
+  HttpException,
+  HttpStatus,
   Inject,
   NotFoundException,
   Param,
@@ -21,6 +24,7 @@ import {
   Contract,
   Keypair,
   Operation,
+  StrKey,
   TransactionBuilder,
   nativeToScVal,
   rpc,
@@ -28,6 +32,8 @@ import {
 } from '@stellar/stellar-sdk';
 import {
   InsufficientBalanceError,
+  decodeMuxedContractAddress,
+  formatFixedUnits,
   fundTestnetAccount,
   parsePositiveI128,
 } from '@omnibus/shared';
@@ -35,9 +41,13 @@ import { OmnibusContext } from './omnibus.context.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SHORT_SYMBOL_RE = /^[A-Za-z0-9_]{1,9}$/;
+const DEMO_DEPOSIT_RATE_WINDOW_MS = 60_000;
+const DEMO_DEPOSIT_MAX_PER_WINDOW = 6;
 
 @Controller('v1')
 export class OmnibusController {
+  private readonly demoDepositTimestamps: number[] = [];
+
   constructor(@Inject(OmnibusContext) private readonly ctx: OmnibusContext) {}
 
   private assertRoleKey(role: 'operator' | 'guardian' | 'admin', providedKey?: string) {
@@ -266,11 +276,27 @@ export class OmnibusController {
 
   @Post('vault/unpause-pq')
   @HttpCode(200)
-  async unpauseVaultPq(@Headers('x-api-key') apiKey: string | undefined) {
+  async unpauseVaultPq(
+    @Headers('x-api-key') apiKey: string | undefined,
+    @Body()
+    body: {
+      pqSignatureHex?: string;
+      nonceHex?: string;
+      validUntilLedger?: number;
+    } = {},
+  ) {
     this.assertRoleKey('admin', apiKey);
     const vault = await this.requireVault();
-    if (!this.ctx.config.vaultPqSecretSeedHex) {
-      throw new BadRequestException('VAULT_PQ_SECRET_SEED_HEX is not configured');
+    const hasOfflineSig = Boolean(body?.pqSignatureHex);
+    if (!hasOfflineSig && !this.ctx.config.vaultPqSecretSeedHex) {
+      throw new BadRequestException(
+        'Provide offline pqSignatureHex (+ nonceHex + validUntilLedger) or configure VAULT_PQ_SECRET_SEED_HEX',
+      );
+    }
+    if (hasOfflineSig && (!body.nonceHex || !body.validUntilLedger)) {
+      throw new BadRequestException(
+        'When supplying offline pqSignatureHex, nonceHex (64 hex chars) and validUntilLedger are required',
+      );
     }
     const submitterSecret =
       this.ctx.config.vaultOperatorSecret || this.ctx.config.vaultGuardianSecret;
@@ -278,18 +304,20 @@ export class OmnibusController {
       throw new BadRequestException('No fee-paying submitter key configured');
     }
     const latestLedger = await this.ctx.rpc.getLatestLedger();
-    const nonceHex = randomBytes(32).toString('hex');
+    const nonceHex = body?.nonceHex ?? randomBytes(32).toString('hex');
+    const validUntilLedger = body?.validUntilLedger ?? latestLedger + 60;
     const tx = await this.ctx.rpc.submitVaultUnpausePq({
       vaultContractId: vault.contract_id,
       submitterSecret,
       nonceHex,
-      validUntilLedger: latestLedger + 60,
-      pqSeedHex: this.ctx.config.vaultPqSecretSeedHex,
+      validUntilLedger,
+      pqSeedHex: hasOfflineSig ? undefined : this.ctx.config.vaultPqSecretSeedHex,
+      pqSignatureHex: body?.pqSignatureHex,
     });
     await this.ctx.db.query(`UPDATE vaults SET is_paused = FALSE WHERE id = $1`, [vault.id]);
     return {
       status: 'ACTIVE',
-      method: 'ML_DSA_44_POST_QUANTUM',
+      method: hasOfflineSig ? 'ML_DSA_44_OFFLINE_SIGNATURE' : 'ML_DSA_44_POST_QUANTUM',
       nonceHex,
       txHash: tx.txHash,
       ledger: tx.ledger,
@@ -456,6 +484,8 @@ export class OmnibusController {
       destinationAddress?: string;
       amount?: string;
       tier2PqApproved?: boolean;
+      pqSignatureHex?: string;
+      validUntilLedger?: number;
     },
   ) {
     this.assertRoleKey('operator', apiKey);
@@ -470,8 +500,13 @@ export class OmnibusController {
     if (!this.ctx.config.vaultOperatorSecret) {
       throw new BadRequestException('VAULT_OPERATOR_SECRET is not configured');
     }
-    if (body.tier2PqApproved && !this.ctx.config.vaultPqSecretSeedHex) {
-      throw new BadRequestException('VAULT_PQ_SECRET_SEED_HEX is not configured for Tier-2 PQ payout');
+    if (body.pqSignatureHex && !body.validUntilLedger) {
+      throw new BadRequestException('validUntilLedger is required when supplying offline pqSignatureHex');
+    }
+    if (body.tier2PqApproved && !body.pqSignatureHex && !this.ctx.config.vaultPqSecretSeedHex) {
+      throw new BadRequestException(
+        'Provide offline pqSignatureHex or configure VAULT_PQ_SECRET_SEED_HEX for Tier-2 PQ payout',
+      );
     }
 
     try {
@@ -484,7 +519,12 @@ export class OmnibusController {
         idempotencyKey,
         operatorSecret: this.ctx.config.vaultOperatorSecret,
         validTtlLedgers: this.ctx.config.withdrawalValidTtlLedgers,
-        pqSeedHex: body.tier2PqApproved ? this.ctx.config.vaultPqSecretSeedHex : undefined,
+        validUntilLedger: body.validUntilLedger,
+        pqSeedHex:
+          body.tier2PqApproved && !body.pqSignatureHex
+            ? this.ctx.config.vaultPqSecretSeedHex
+            : undefined,
+        pqSignatureHex: body.pqSignatureHex,
       });
     } catch (err) {
       if (err instanceof InsufficientBalanceError) {
@@ -520,6 +560,7 @@ export class OmnibusController {
       autoPauseOnDivergence: autoPause,
       pauseOnPositiveDivergence: body?.pauseOnPositiveDivergence ?? false,
       reingestBeforePause: () => this.ctx.ingestion.ingestVaultOnce(vault.id),
+      reconcileWithdrawalsBeforePause: () => this.ctx.withdrawals.reconcilePendingWithdrawals(),
       guardianSecret: this.ctx.config.vaultGuardianSecret,
     });
     return { vaultId: vault.id, results };
@@ -529,7 +570,17 @@ export class OmnibusController {
   async listReconciliationAlerts() {
     const vault = await this.requireVault();
     const alerts = await this.ctx.reconciliation.listAlerts(vault.id);
-    return { vaultId: vault.id, alerts };
+    const regEvents = await this.ctx.db.query(
+      `SELECT ce.id, ce.classification, ce.tx_hash, ce.ledger_sequence::text, ce.amount::text,
+              ce.created_at, a.code AS asset_code
+       FROM chain_events ce
+       JOIN assets a ON a.id = ce.asset_id
+       WHERE ce.vault_id = $1 AND ce.classification IN ('CLAWBACK', 'BURN')
+       ORDER BY ce.created_at DESC
+       LIMIT 20`,
+      [vault.id],
+    );
+    return { vaultId: vault.id, alerts, regulatedEvents: regEvents.rows };
   }
 
   /**
@@ -539,21 +590,57 @@ export class OmnibusController {
   @Post('demo/deposit')
   @HttpCode(200)
   async demoTestnetDeposit(
+    @Headers('x-api-key') apiKey: string | undefined,
     @Body() body: { wAddress?: string; assetCode?: string; amount?: string },
   ) {
+    this.assertRoleKey('operator', apiKey);
     if (this.ctx.config.stellarNetwork !== 'testnet') {
       throw new BadRequestException('Demo deposit helper is only available on testnet');
     }
+
+    // Simple in-memory rate limit to prevent Friendbot/RPC flooding
+    const now = Date.now();
+    while (
+      this.demoDepositTimestamps.length > 0 &&
+      now - this.demoDepositTimestamps[0] > DEMO_DEPOSIT_RATE_WINDOW_MS
+    ) {
+      this.demoDepositTimestamps.shift();
+    }
+    if (this.demoDepositTimestamps.length >= DEMO_DEPOSIT_MAX_PER_WINDOW) {
+      throw new HttpException(
+        'Too many demo deposit requests; please wait a minute before retrying.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    this.demoDepositTimestamps.push(now);
+
     const vault = await this.requireVault();
     const wAddress = body?.wAddress?.trim() ?? '';
     const assetCode = body?.assetCode ?? 'XLM';
-    if (!wAddress || (!wAddress.startsWith('W') && !wAddress.startsWith('C'))) {
-      throw new BadRequestException('Valid CAP-84 W... (or base C...) address is required');
+
+    if (StrKey.isValidMuxedContract(wAddress)) {
+      const decoded = decodeMuxedContractAddress(wAddress);
+      if (decoded.contractId !== vault.contract_id) {
+        throw new BadRequestException(
+          `CAP-84 W... address belongs to contract ${decoded.contractId}, not active vault ${vault.contract_id}`,
+        );
+      }
+    } else if (StrKey.isValidContract(wAddress)) {
+      if (wAddress !== vault.contract_id) {
+        throw new BadRequestException(
+          `Destination contract ${wAddress} does not match active vault ${vault.contract_id}`,
+        );
+      }
+    } else {
+      throw new BadRequestException(
+        'Valid CAP-84 W... address (or base vault C... address) is required',
+      );
     }
+
     const amount = parsePositiveI128(body?.amount ?? '100000000');
 
-    const assetRes = await this.ctx.db.query<{ sac_contract_id: string }>(
-      `SELECT sac_contract_id FROM assets WHERE vault_id = $1 AND code = $2 AND enabled = TRUE`,
+    const assetRes = await this.ctx.db.query<{ sac_contract_id: string; decimals: number }>(
+      `SELECT sac_contract_id, decimals FROM assets WHERE vault_id = $1 AND code = $2 AND enabled = TRUE`,
       [vault.id, assetCode],
     );
     const assetRow = assetRes.rows[0];
@@ -564,7 +651,6 @@ export class OmnibusController {
     const sender = Keypair.random();
     await fundTestnetAccount(sender.publicKey(), this.ctx.rpc);
 
-    // If tUSDC, open trustline and issue tokens from testnet issuer first
     if (assetCode === 'tUSDC') {
       if (!this.ctx.config.tusdcIssuerSecret) {
         throw new BadRequestException('TUSDC_ISSUER_SECRET not configured');
@@ -572,7 +658,8 @@ export class OmnibusController {
       const issuer = Keypair.fromSecret(this.ctx.config.tusdcIssuerSecret);
       const tusdc = new Asset('tUSDC', issuer.publicKey());
       const acc = await this.ctx.rpc.server.getAccount(sender.publicKey());
-      const humanStr = (Number(amount) / 1e7).toFixed(7);
+      // Pure BigInt formatting — zero floating-point arithmetic
+      const humanStr = formatFixedUnits(amount, assetRow.decimals);
       const trustTx = new TransactionBuilder(acc, {
         fee: '100000',
         networkPassphrase: this.ctx.config.stellarNetworkPassphrase,
@@ -590,13 +677,20 @@ export class OmnibusController {
         .build();
       trustTx.sign(sender, issuer);
       const sentTrust = await this.ctx.rpc.server.sendTransaction(trustTx);
+      let trustConfirmed = false;
       for (let i = 0; i < 30; i++) {
         const st = await this.ctx.rpc.server.getTransaction(sentTrust.hash);
-        if (st.status === rpc.Api.GetTransactionStatus.SUCCESS) break;
+        if (st.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+          trustConfirmed = true;
+          break;
+        }
         if (st.status === rpc.Api.GetTransactionStatus.FAILED) {
           throw new BadRequestException('Failed to issue testnet tUSDC to sender');
         }
         await new Promise((r) => setTimeout(r, 1200));
+      }
+      if (!trustConfirmed) {
+        throw new GatewayTimeoutException('Timed out confirming testnet tUSDC issuance transaction');
       }
     }
 
@@ -631,6 +725,11 @@ export class OmnibusController {
         throw new BadRequestException(`Testnet deposit tx failed (${sent.hash})`);
       }
       await new Promise((r) => setTimeout(r, 1200));
+    }
+    if (confirmedLedger === 0) {
+      throw new GatewayTimeoutException(
+        `Timed out waiting for Testnet deposit tx ${sent.hash} confirmation`,
+      );
     }
 
     const ingestionStats = await this.ctx.ingestion.ingestVaultOnce(vault.id);

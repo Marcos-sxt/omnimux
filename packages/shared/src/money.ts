@@ -62,6 +62,19 @@ export function deriveRequestIdHex(vaultId: string, idempotencyKey: string): str
   return createHash('sha256').update(`${vaultId}:${idempotencyKey}`).digest('hex');
 }
 
+/**
+ * Pure BigInt fixed-decimal formatter (zero floating-point math) for classic Stellar amounts.
+ */
+export function formatFixedUnits(amount: bigint, decimals = 7): string {
+  if (amount < 0n) {
+    throw new RangeError('formatFixedUnits requires non-negative amount');
+  }
+  const factor = 10n ** BigInt(decimals);
+  const whole = amount / factor;
+  const frac = (amount % factor).toString().padStart(decimals, '0');
+  return `${whole.toString()}.${frac}`;
+}
+
 export function formatJsonLog(level: 'INFO' | 'WARN' | 'ERROR', event: string, data: Record<string, unknown> = {}): string {
   return JSON.stringify(
     {

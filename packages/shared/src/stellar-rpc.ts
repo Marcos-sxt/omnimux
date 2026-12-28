@@ -9,7 +9,7 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 import type { RawContractEventInput } from './event-parser.js';
-import { signPqUnpause, signTier2PayoutPq } from './pq.js';
+import { parsePqSignatureHex, signPqUnpause, signTier2PayoutPq } from './pq.js';
 import { parseContractError } from './types.js';
 
 export interface SubmitPayoutParams {
@@ -23,7 +23,9 @@ export interface SubmitPayoutParams {
 }
 
 export interface SubmitPqPayoutParams extends SubmitPayoutParams {
-  pqSeedHex: string;
+  pqSeedHex?: string;
+  /** Optional pre-signed offline ML-DSA-44 signature (4840 hex chars / 2420 bytes) */
+  pqSignatureHex?: string;
 }
 
 export interface SubmitPayoutResult {
@@ -81,7 +83,8 @@ export interface StellarRpcAdapter {
     submitterSecret: string;
     nonceHex: string;
     validUntilLedger: number;
-    pqSeedHex: string;
+    pqSeedHex?: string;
+    pqSignatureHex?: string;
   }): Promise<{ txHash: string; ledger: number }>;
 }
 
@@ -142,6 +145,8 @@ export class SorobanRpcClient implements StellarRpcAdapter {
     const clawbackSymB64 = xdr.ScVal.scvSymbol('clawback').toXDR('base64');
     const burnSymB64 = xdr.ScVal.scvSymbol('burn').toXDR('base64');
 
+    // Split across 2 EventFilter entries to stay under Stellar RPC's 5-topic-filter limit per filter
+    // and cover BOTH 4-topic ["clawback", admin, vault, "**"] and 3-topic ["clawback", vault, "**"]
     const filters: rpc.Api.EventFilter[] = [
       {
         type: 'contract',
@@ -150,7 +155,14 @@ export class SorobanRpcClient implements StellarRpcAdapter {
           [transferSymB64, '*', vaultScValB64, '**'],
           [transferSymB64, vaultScValB64, '*', '**'],
           [mintSymB64, vaultScValB64, '**'],
+        ],
+      },
+      {
+        type: 'contract',
+        contractIds: params.sacContractIds,
+        topics: [
           [clawbackSymB64, '*', vaultScValB64, '**'],
+          [clawbackSymB64, vaultScValB64, '**'],
           [burnSymB64, vaultScValB64, '**'],
         ],
       },
@@ -406,15 +418,23 @@ export class SorobanRpcClient implements StellarRpcAdapter {
   async submitVaultPayoutPq(params: SubmitPqPayoutParams): Promise<SubmitPayoutResult> {
     const operator = Keypair.fromSecret(params.operatorSecret);
     const vault = new Contract(params.vaultContractId);
-    const pqSignature = signTier2PayoutPq({
-      vaultContractId: params.vaultContractId,
-      requestIdHex: params.requestIdHex,
-      sacContractId: params.sacContractId,
-      destinationAddress: params.destinationAddress,
-      amount: params.amount,
-      validUntilLedger: params.validUntilLedger,
-      pqSeedHex: params.pqSeedHex,
-    });
+    let pqSignature: Uint8Array;
+    if (params.pqSignatureHex) {
+      pqSignature = parsePqSignatureHex(params.pqSignatureHex);
+    } else if (params.pqSeedHex) {
+      pqSignature = signTier2PayoutPq({
+        networkPassphrase: this.networkPassphrase,
+        vaultContractId: params.vaultContractId,
+        requestIdHex: params.requestIdHex,
+        sacContractId: params.sacContractId,
+        destinationAddress: params.destinationAddress,
+        amount: params.amount,
+        validUntilLedger: params.validUntilLedger,
+        pqSeedHex: params.pqSeedHex,
+      });
+    } else {
+      throw new Error('Either pqSignatureHex (offline) or pqSeedHex is required for Tier-2 PQ payout');
+    }
     const op = vault.call(
       'payout_pq_approved',
       nativeToScVal(Buffer.from(params.requestIdHex, 'hex'), { type: 'bytes' }),
@@ -478,16 +498,25 @@ export class SorobanRpcClient implements StellarRpcAdapter {
     submitterSecret: string;
     nonceHex: string;
     validUntilLedger: number;
-    pqSeedHex: string;
+    pqSeedHex?: string;
+    pqSignatureHex?: string;
   }): Promise<{ txHash: string; ledger: number }> {
     const submitter = Keypair.fromSecret(params.submitterSecret);
     const vault = new Contract(params.vaultContractId);
-    const pqSignature = signPqUnpause({
-      vaultContractId: params.vaultContractId,
-      nonceHex: params.nonceHex,
-      validUntilLedger: params.validUntilLedger,
-      pqSeedHex: params.pqSeedHex,
-    });
+    let pqSignature: Uint8Array;
+    if (params.pqSignatureHex) {
+      pqSignature = parsePqSignatureHex(params.pqSignatureHex);
+    } else if (params.pqSeedHex) {
+      pqSignature = signPqUnpause({
+        networkPassphrase: this.networkPassphrase,
+        vaultContractId: params.vaultContractId,
+        nonceHex: params.nonceHex,
+        validUntilLedger: params.validUntilLedger,
+        pqSeedHex: params.pqSeedHex,
+      });
+    } else {
+      throw new Error('Either pqSignatureHex (offline) or pqSeedHex is required for unpause_pq');
+    }
     return this.submitSignedOp(
       submitter,
       vault.call(

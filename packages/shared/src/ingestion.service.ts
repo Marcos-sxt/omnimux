@@ -37,14 +37,23 @@ export class IngestionService {
     vaultContractId: string;
     assetId: string;
     rawEvent: RawContractEventInput;
-  }): Promise<'CREDITED' | 'UNASSIGNED' | 'OUTFLOW' | 'CLAWBACK' | 'BURN' | 'DUPLICATE' | 'IGNORED'> {
+    coldWalletAddress?: string | null;
+  }): Promise<
+    'CREDITED' | 'UNASSIGNED' | 'OUTFLOW' | 'CLAWBACK' | 'BURN' | 'COLD_REPLENISHMENT' | 'DUPLICATE' | 'IGNORED'
+  > {
     const parsed = parseSacEvent(params.rawEvent, params.vaultContractId);
     if (!parsed || parsed.direction === 'IGNORED') {
       return 'IGNORED';
     }
 
     return this.db.withTransaction(async (client) => {
-      let classification: 'CREDITED' | 'UNASSIGNED' | 'OUTFLOW' | 'CLAWBACK' | 'BURN' = 'OUTFLOW';
+      let classification:
+        | 'CREDITED'
+        | 'UNASSIGNED'
+        | 'OUTFLOW'
+        | 'CLAWBACK'
+        | 'BURN'
+        | 'COLD_REPLENISHMENT' = 'OUTFLOW';
       let beneficiaryId: string | null = null;
       let unassignedReason: UnassignedReason | null = null;
 
@@ -53,7 +62,14 @@ export class IngestionService {
       } else if (parsed.direction === 'BURN') {
         classification = 'BURN';
       } else if (parsed.direction === 'INFLOW') {
-        if (parsed.nonUint64MuxedId) {
+        if (
+          parsed.toMuxedId === null &&
+          !parsed.nonUint64MuxedId &&
+          params.coldWalletAddress &&
+          parsed.fromAddress === params.coldWalletAddress
+        ) {
+          classification = 'COLD_REPLENISHMENT';
+        } else if (parsed.nonUint64MuxedId) {
           classification = 'UNASSIGNED';
           unassignedReason = 'NON_UINT64_MUXED_ID';
         } else if (parsed.toMuxedId === null) {
@@ -191,6 +207,18 @@ export class IngestionService {
         return classification;
       }
 
+      if (classification === 'COLD_REPLENISHMENT') {
+        console.log(
+          formatJsonLog('INFO', 'cold_wallet_replenishment_recorded', {
+            txHash: parsed.txHash,
+            ledger: parsed.ledger,
+            amount: parsed.amount.toString(),
+            assetId: params.assetId,
+          }),
+        );
+        return 'COLD_REPLENISHMENT';
+      }
+
       return 'OUTFLOW';
     });
   }
@@ -203,7 +231,8 @@ export class IngestionService {
       id: string;
       network: string;
       contract_id: string;
-    }>(`SELECT id, network, contract_id FROM vaults WHERE id = $1`, [vaultId]);
+      cold_wallet_address: string | null;
+    }>(`SELECT id, network, contract_id, cold_wallet_address FROM vaults WHERE id = $1`, [vaultId]);
     const vault = vaultRes.rows[0];
     if (!vault) {
       throw new Error(`Vault not found: ${vaultId}`);
@@ -281,6 +310,7 @@ export class IngestionService {
           vaultContractId: vault.contract_id,
           assetId,
           rawEvent: rawEv,
+          coldWalletAddress: vault.cold_wallet_address,
         });
 
         if (outcome === 'CREDITED') stats.creditedCount++;

@@ -25,13 +25,14 @@ export interface ReconciliationResult {
 export interface ReconciliationOptions {
   autoPauseOnDivergence?: boolean;
   /**
-   * Defense against 1-stroop griefing DoS:
-   * Negative divergence (onChain < ledger: missing funds / drain / clawback) ALWAYS pauses immediately.
-   * Positive divergence (onChain > ledger: unindexed deposit) only pauses if `pauseOnPositiveDivergence`
-   * is explicitly enabled (and after optional `reingestBeforePause` double-check still confirms divergence).
+   * Defense against 1-stroop griefing DoS & in-flight race conditions:
+   * - Positive divergence (onChain > ledger): re-ingests via `reingestBeforePause` before alerting.
+   * - Negative divergence (onChain < ledger): reconciles in-flight withdrawals via `reconcileWithdrawalsBeforePause`
+   *   before triggering an immediate guardian pause() on confirmed shortfall!
    */
   pauseOnPositiveDivergence?: boolean;
   reingestBeforePause?: () => Promise<unknown>;
+  reconcileWithdrawalsBeforePause?: () => Promise<unknown>;
   guardianSecret?: string;
 }
 
@@ -74,10 +75,18 @@ export class ReconciliationService {
 
       let divergence = onChain.balance - snapshot.vaultAssetBalance;
 
-      // Double-check confirmation: if positive surplus appears (deposit landed between ingest & check),
-      // re-ingest once and re-verify before raising an alert or pausing!
+      // Symmetric double-check confirmation before alerting/pausing:
+      // 1. Positive surplus (onChain > ledger): re-ingest once in case a deposit just landed.
+      // 2. Negative shortfall (onChain < ledger): settle in-flight withdrawals once in case a payout just confirmed.
       if (divergence > 0n && options.reingestBeforePause) {
         await options.reingestBeforePause();
+        onChain = await this.rpc.getSacBalance(asset.sac_contract_id, vault.contract_id);
+        snapshot = await this.db.withTransaction(async (client) => {
+          return this.ledger.getVaultAccountingSummary(vault.id, asset.id, client);
+        }, 'REPEATABLE READ');
+        divergence = onChain.balance - snapshot.vaultAssetBalance;
+      } else if (divergence < 0n && options.reconcileWithdrawalsBeforePause) {
+        await options.reconcileWithdrawalsBeforePause();
         onChain = await this.rpc.getSacBalance(asset.sac_contract_id, vault.contract_id);
         snapshot = await this.db.withTransaction(async (client) => {
           return this.ledger.getVaultAccountingSummary(vault.id, asset.id, client);

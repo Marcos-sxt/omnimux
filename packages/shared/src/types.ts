@@ -130,6 +130,7 @@ export interface AppConfig {
   vaultOperatorSecret: string;
   vaultGuardianSecret: string;
   vaultColdWalletAddress: string;
+  vaultColdWalletSecret: string;
   vaultPqSecretSeedHex: string;
   apiPort: number;
   apiBaseUrl: string;
@@ -162,6 +163,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     vaultOperatorSecret: env.VAULT_OPERATOR_SECRET ?? '',
     vaultGuardianSecret: env.VAULT_GUARDIAN_SECRET ?? '',
     vaultColdWalletAddress: env.VAULT_COLD_WALLET_ADDRESS ?? '',
+    vaultColdWalletSecret: env.VAULT_COLD_WALLET_SECRET ?? '',
     vaultPqSecretSeedHex: env.VAULT_PQ_SECRET_SEED_HEX ?? '',
     apiPort: Number(env.API_PORT ?? '3000'),
     apiBaseUrl: env.API_BASE_URL ?? 'http://127.0.0.1:3000',

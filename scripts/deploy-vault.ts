@@ -108,7 +108,9 @@ async function main() {
   const tusdcIssuer = !fresh && config.tusdcIssuerSecret
     ? Keypair.fromSecret(config.tusdcIssuerSecret)
     : Keypair.random();
-  const coldWallet = Keypair.random();
+  const coldWallet = !fresh && config.vaultColdWalletSecret
+    ? Keypair.fromSecret(config.vaultColdWalletSecret)
+    : Keypair.random();
   const pqKeys = generatePqTreasuryKeypair(
     !fresh && config.vaultPqSecretSeedHex ? config.vaultPqSecretSeedHex : undefined,
   );
@@ -235,6 +237,7 @@ async function main() {
     VAULT_OPERATOR_SECRET: operator.secret(),
     VAULT_GUARDIAN_SECRET: guardian.secret(),
     VAULT_COLD_WALLET_ADDRESS: coldWallet.publicKey(),
+    VAULT_COLD_WALLET_SECRET: coldWallet.secret(),
     VAULT_PQ_SECRET_SEED_HEX: pqKeys.seedHex,
     TUSDC_ISSUER_SECRET: tusdcIssuer.secret(),
   });

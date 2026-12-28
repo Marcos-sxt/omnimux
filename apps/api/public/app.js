@@ -1,12 +1,41 @@
 const EXPLORER_BASE = 'https://stellar.expert/explorer/testnet';
+const API_KEY_STORAGE = 'omnimux_api_key';
 
 const state = {
   vault: null,
   beneficiaries: [],
   unassigned: [],
   alerts: [],
+  regulatedEvents: [],
   health: null,
 };
+
+function getStoredApiKey() {
+  try {
+    return sessionStorage.getItem(API_KEY_STORAGE) || '';
+  } catch {
+    return '';
+  }
+}
+
+function setStoredApiKey(val) {
+  try {
+    const trimmed = String(val || '').trim();
+    if (trimmed) sessionStorage.setItem(API_KEY_STORAGE, trimmed);
+    else sessionStorage.removeItem(API_KEY_STORAGE);
+  } catch {
+    // ignore storage errors in restricted contexts
+  }
+  updateApiKeyButton();
+}
+
+function updateApiKeyButton() {
+  const btn = document.getElementById('btn-api-key');
+  if (!btn) return;
+  const active = Boolean(getStoredApiKey());
+  btn.textContent = active ? 'API Key ✓' : 'API Key';
+  btn.className = active ? 'btn btn-primary' : 'btn btn-secondary';
+}
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -49,10 +78,12 @@ function showBanner(msg, kind = 'ok') {
 }
 
 async function api(method, path, body, extraHeaders = {}) {
+  const storedKey = method !== 'GET' ? getStoredApiKey() : '';
   const res = await fetch(path, {
     method,
     headers: {
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(storedKey ? { 'X-API-Key': storedKey } : {}),
       ...extraHeaders,
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -246,7 +277,9 @@ function renderUnassigned() {
 
 function renderAlerts() {
   const tbody = document.getElementById('alerts-tbody');
-  if (!state.alerts.length) {
+  const hasAlerts = state.alerts.length > 0;
+  const hasRegulated = state.regulatedEvents.length > 0;
+  if (!hasAlerts && !hasRegulated) {
     tbody.innerHTML = '<tr><td colspan="4" class="empty-cell">No divergence alerts recorded.</td></tr>';
     return;
   }
@@ -259,7 +292,17 @@ function renderAlerts() {
       <th scope="row"><span class="badge ${badgeClass}">${escapeHtml(al.severity)}</span></th>
       <td class="mono" data-label="Divergence">${escapeHtml(al.asset_code)}: ${escapeHtml(formatUnits(al.divergence))}</td>
       <td data-label="Action"><span class="badge ${al.action_taken === 'VAULT_PAUSED' ? 'badge-danger' : 'badge-warn'}">${escapeHtml(al.action_taken)}</span></td>
-      <td class="muted" data-label="Details">${escapeHtml(al.message)}</td>
+      <td class="muted alert-details" data-label="Details">${escapeHtml(al.message)}</td>
+    `;
+    tbody.appendChild(tr);
+  }
+  for (const ev of state.regulatedEvents) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <th scope="row"><span class="badge badge-danger">${escapeHtml(ev.classification)}</span></th>
+      <td class="mono" data-label="Event">${escapeHtml(ev.asset_code)}: -${escapeHtml(formatUnits(ev.amount))}</td>
+      <td data-label="Action"><span class="badge badge-warn">AUDITED</span></td>
+      <td class="muted alert-details" data-label="Details">Regulated asset event in tx <a href="${EXPLORER_BASE}/tx/${encodeURIComponent(ev.tx_hash)}" target="_blank" rel="noopener noreferrer">${escapeHtml(shortAddr(ev.tx_hash))}</a> (ledger #${escapeHtml(ev.ledger_sequence)})</td>
     `;
     tbody.appendChild(tr);
   }
@@ -279,6 +322,7 @@ async function refreshAll() {
     state.beneficiaries = bens.beneficiaries ?? [];
     state.unassigned = unassigned.unassignedDeposits ?? [];
     state.alerts = alerts.alerts ?? [];
+    state.regulatedEvents = alerts.regulatedEvents ?? [];
 
     renderVault();
     renderBeneficiaries();
@@ -321,6 +365,28 @@ function setupDialogFallbacks() {
 }
 
 function wireEvents() {
+  updateApiKeyButton();
+
+  document.getElementById('btn-api-key').addEventListener('click', () => {
+    const form = document.getElementById('form-apikey');
+    form.querySelector('[name="apiKey"]').value = getStoredApiKey();
+    document.getElementById('dialog-apikey').showModal();
+  });
+
+  document.getElementById('btn-clear-apikey').addEventListener('click', () => {
+    setStoredApiKey('');
+    document.getElementById('dialog-apikey').close();
+    showBanner('Cleared session X-API-Key.');
+  });
+
+  document.getElementById('form-apikey').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const val = new FormData(e.currentTarget).get('apiKey');
+    setStoredApiKey(val);
+    document.getElementById('dialog-apikey').close();
+    showBanner(val ? 'Configured session X-API-Key for mutating operations.' : 'Cleared session X-API-Key.');
+  });
+
   document.getElementById('btn-refresh').addEventListener('click', () => refreshAll());
 
   document.getElementById('btn-ingest').addEventListener('click', async (e) => {

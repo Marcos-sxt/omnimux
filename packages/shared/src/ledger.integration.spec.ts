@@ -201,6 +201,25 @@ describe('PostgreSQL 18 Integration — Ledger, Concurrency, Idempotency, Recove
     });
     expect(clawbackRes).toBe('CLAWBACK');
 
+    // Internal treasury return from cold_wallet_address must NOT create an unassigned customer deposit
+    const coldReturnRes = await ingestion.processRawEvent({
+      network: 'testnet',
+      vaultId,
+      vaultContractId: BASE_CONTRACT_ID,
+      assetId,
+      coldWalletAddress: 'GCOLDWALLET',
+      rawEvent: {
+        id: 'ev-cold-return-1',
+        ledger: 6003,
+        txHash: 'tx-cold-ret-1',
+        contractId: SAC_CONTRACT_ID,
+        topicsDecoded: ['transfer', 'GCOLDWALLET', BASE_CONTRACT_ID, 'native'],
+        valueSwitch: 'scvI128',
+        valueDecoded: 25n,
+      },
+    });
+    expect(coldReturnRes).toBe('COLD_REPLENISHMENT');
+
     const summary = await ledger.getVaultAccountingSummary(vaultId, assetId);
     expect(summary).toEqual({
       vaultAssetBalance: 150n,
@@ -412,8 +431,39 @@ describe('PostgreSQL 18 Integration — Ledger, Concurrency, Idempotency, Recove
     expect(griefRun.divergence).toBe('0');
     expect(pauseCalled).toBe(false);
 
-    // 2. Negative shortfall (missing 25 units on-chain, e.g. drain/clawback) -> IMMEDIATE CRITICAL PAUSE!
-    onChainBal = 76n;
+    // 2. Negative shortfall caused by in-flight withdrawal just confirmed -> double-check settles -> NO false pause!
+    let wdReconcileCalls = 0;
+    onChainBal = 91n; // 10 units left on-chain for an in-flight withdrawal
+    const [inFlightRun] = await recon.runForVault(vaultId, {
+      autoPauseOnDivergence: true,
+      guardianSecret: guardian.secret(),
+      reconcileWithdrawalsBeforePause: async () => {
+        wdReconcileCalls++;
+        await ledger.postEntry({
+          vaultId,
+          assetId,
+          entryType: 'WITHDRAWAL_CONFIRM',
+          idempotencyKey: 'settle-inflight-10',
+          referenceType: 'TEST',
+          referenceId: 'inflight',
+          lines: [
+            {
+              accountType: 'BENEFICIARY_AVAILABLE',
+              beneficiaryId: alice.beneficiaryId,
+              direction: 'DEBIT',
+              amount: 10n,
+            },
+            { accountType: 'VAULT_ASSET', direction: 'CREDIT', amount: 10n },
+          ],
+        });
+      },
+    });
+    expect(wdReconcileCalls).toBe(1);
+    expect(inFlightRun.status).toBe('OK');
+    expect(pauseCalled).toBe(false);
+
+    // 3. True negative shortfall (missing 25 units on-chain, e.g. drain/clawback) -> IMMEDIATE CRITICAL PAUSE!
+    onChainBal = 66n;
     const [shortfallRun] = await recon.runForVault(vaultId, {
       autoPauseOnDivergence: true,
       guardianSecret: guardian.secret(),

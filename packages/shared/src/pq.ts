@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { Address } from '@stellar/stellar-sdk';
 
@@ -11,6 +11,10 @@ export interface PqKeypair {
   publicKey: Uint8Array; // 1312 bytes (FIPS 204 ML-DSA-44)
   secretKey: Uint8Array; // 2560 bytes
   publicKeyHex: string;
+}
+
+export function computeNetworkId(networkPassphrase: string): Buffer {
+  return createHash('sha256').update(networkPassphrase, 'utf8').digest();
 }
 
 export function generatePqTreasuryKeypair(seedHex?: string): PqKeypair {
@@ -42,6 +46,7 @@ function encodeU32BE(value: number): Buffer {
 }
 
 export function buildTier2PayoutMessage(params: {
+  networkPassphrase: string;
   vaultContractId: string;
   requestIdHex: string;
   sacContractId: string;
@@ -55,6 +60,7 @@ export function buildTier2PayoutMessage(params: {
   }
   const chunks = [
     TAG_TIER2_PAYOUT,
+    computeNetworkId(params.networkPassphrase),
     Address.fromString(params.vaultContractId).toScVal().toXDR(),
     reqBytes,
     Address.fromString(params.sacContractId).toScVal().toXDR(),
@@ -66,6 +72,7 @@ export function buildTier2PayoutMessage(params: {
 }
 
 export function buildPqUnpauseMessage(params: {
+  networkPassphrase: string;
   vaultContractId: string;
   nonceHex: string;
   validUntilLedger: number;
@@ -76,6 +83,7 @@ export function buildPqUnpauseMessage(params: {
   }
   const chunks = [
     TAG_PQ_UNPAUSE,
+    computeNetworkId(params.networkPassphrase),
     Address.fromString(params.vaultContractId).toScVal().toXDR(),
     nonceBytes,
     encodeU32BE(params.validUntilLedger),
@@ -97,6 +105,14 @@ export function signPqUnpause(
   const kp = generatePqTreasuryKeypair(params.pqSeedHex);
   const msg = buildPqUnpauseMessage(params);
   return ml_dsa44.sign(msg, kp.secretKey, { context: PQ_CONTEXT });
+}
+
+export function parsePqSignatureHex(pqSignatureHex: string): Uint8Array {
+  const clean = pqSignatureHex.trim();
+  if (!/^[0-9a-fA-F]{4840}$/.test(clean)) {
+    throw new Error('pqSignatureHex must be exactly 2420 bytes (4840 hex characters) for ML-DSA-44');
+  }
+  return new Uint8Array(Buffer.from(clean, 'hex'));
 }
 
 export function verifyPqSignature(

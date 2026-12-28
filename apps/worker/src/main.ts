@@ -86,6 +86,7 @@ async function main() {
               autoPauseOnDivergence: config.autoPauseOnDivergence,
               pauseOnPositiveDivergence: false, // DoS-safe: positive surplus re-ingests instead of pausing
               reingestBeforePause: () => ingestion.ingestVaultOnce(vault.id),
+              reconcileWithdrawalsBeforePause: () => withdrawals.reconcilePendingWithdrawals(),
               guardianSecret: config.vaultGuardianSecret,
             });
             lastReconcileAt = now;

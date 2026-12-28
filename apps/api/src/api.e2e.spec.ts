@@ -332,5 +332,42 @@ describe('OmniMux HTTP API E2E (NestJS + PostgreSQL 18 omnibus_test)', () => {
     const alertsJson = await alertsRes.json();
     expect(alertsJson.alerts).toHaveLength(1);
     expect(alertsJson.alerts[0].severity).toBe('CRITICAL');
+    expect(Array.isArray(alertsJson.regulatedEvents)).toBe(true);
+
+    // Offline ML-DSA-44 unpause_pq validation & acceptance
+    const badPqUnpause = await fetch(`${baseUrl}/v1/vault/unpause-pq`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-API-Key': 'admin-test-key' },
+      body: JSON.stringify({ pqSignatureHex: 'ab'.repeat(2420) }),
+    });
+    expect(badPqUnpause.status).toBe(400);
+
+    const okPqUnpause = await fetch(`${baseUrl}/v1/vault/unpause-pq`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-API-Key': 'admin-test-key' },
+      body: JSON.stringify({
+        pqSignatureHex: 'ab'.repeat(2420),
+        nonceHex: '11'.repeat(32),
+        validUntilLedger: 9100,
+      }),
+    });
+    expect(okPqUnpause.status).toBe(200);
+    const okPqJson = await okPqUnpause.json();
+    expect(okPqJson.method).toBe('ML_DSA_44_OFFLINE_SIGNATURE');
+
+    // /v1/demo/deposit auth & address validation
+    const unauthDemo = await fetch(`${baseUrl}/v1/demo/deposit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ wAddress: 'INVALID', amount: '100' }),
+    });
+    expect(unauthDemo.status).toBe(401);
+
+    const badAddrDemo = await fetch(`${baseUrl}/v1/demo/deposit`, {
+      method: 'POST',
+      headers: opHeaders,
+      body: JSON.stringify({ wAddress: recipient.publicKey(), amount: '100' }),
+    });
+    expect(badAddrDemo.status).toBe(400);
   });
 });

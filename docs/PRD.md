@@ -1,10 +1,9 @@
-# PRD — Programmable Omnibus Infrastructure (Stellar CAP-84)
+# PRD — OmniMux: Programmable Omnibus Infrastructure (Stellar Protocol 30)
 
-> **Status:** Pronto para desenvolvimento (sujeito ao Go/No-Go do Protocol Spike)  
-> **Contexto:** Stellar Hacks — Full Orbit  
-> **Documento técnico companheiro:** [SPEC.md](./SPEC.md)  
-> **Documento de referência:** [stellar-muxed-accounts-omnibus.md](../stellar-muxed-accounts-omnibus.md)  
-> **Atualização:** 27 de dezembro de 2026
+> **Status:** Implementado & verificado na Stellar Testnet (P0 completo + P1 entregues: Multi-Asset SAC, ML-DSA-44 Post-Quantum Dual-Control, Console Web Operacional e Benchmarks)  
+> **Contexto:** Stellar Hacks: Full Orbit (2026)  
+> **Documento técnico companheiro:** [SPEC.md](./SPEC.md) · **Evidências Testnet:** [protocol-spike.md](./protocol-spike.md) | [demo-evidence.json](./demo-evidence.json)  
+> **Atualização:** 28 de dezembro de 2026
 
 ---
 

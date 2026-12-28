@@ -27,13 +27,13 @@ Copy `.env.example` to `.env` or let `pnpm demo:all --fresh` populate ephemeral 
 - `DATABASE_URL=postgres://omnibus:omnibus@127.0.0.1:5432/omnibus`
 - `TEST_DATABASE_URL=postgres://omnibus:omnibus@127.0.0.1:5432/omnibus_test`
 - `VAULT_CONTRACT_ID`, `SAC_CONTRACT_ID`, `TUSDC_SAC_CONTRACT_ID`, `VAULT_COLD_WALLET_ADDRESS`
-- `VAULT_ADMIN_SECRET`, `VAULT_OPERATOR_SECRET`, `VAULT_GUARDIAN_SECRET`, `VAULT_PQ_SECRET_SEED_HEX`, `TUSDC_ISSUER_SECRET` (Testnet-only ephemeral keys; never commit `.env`)
+- `VAULT_ADMIN_SECRET`, `VAULT_OPERATOR_SECRET`, `VAULT_GUARDIAN_SECRET`, `VAULT_COLD_WALLET_SECRET`, `VAULT_PQ_SECRET_SEED_HEX`, `TUSDC_ISSUER_SECRET` (Testnet-only ephemeral keys; never commit `.env`)
 - Optional HTTP role guards: `API_OPERATOR_KEY`, `API_GUARDIAN_KEY`, `API_ADMIN_KEY` (`X-API-Key` header)
 
-## Verification & Test Commands (29/29 Tests)
+## Verification & Test Commands (30/30 Tests)
 
 ```bash
-# 1. Soroban smart contract tests (Rust, 14 tests incl. ML-DSA-44 & 60-step property invariants)
+# 1. Soroban smart contract tests (Rust, 15 tests incl. ML-DSA-44 network_id & 60-step property invariants)
 pnpm test:contract
 
 # 2. Rebuild optimized Protocol 30 WASM (optional; prebuilt artifact included)
@@ -58,7 +58,7 @@ pnpm benchmark
 - `packages/shared/` — CAP-84 `W...` codec (`muxed.ts`), FIPS 204 ML-DSA-44 signer (`pq.ts`), CAP-67/CAP-84 SAC parser incl. `clawback`/`burn` (`event-parser.ts`), double-entry PostgreSQL ledger (`ledger.service.ts`), lock-free sequence virtual accounts, safe-pagination ingestion, withdrawal state machine, DoS-safe reconciliation.
 - `apps/api/` — NestJS REST API (`/v1/*`, `/v1/openapi.json`, `/v1/demo/deposit`) + hardened Operations Console Web UI (`apps/api/public/`, served at `/`).
 - `apps/worker/` — Standalone ingestion, pending-withdrawal recovery, and DoS-safe reconciliation worker.
-- `apps/cli/` — Operations CLI (`demo`, `benchmark`, `vault status`, `balances`, `beneficiary create`, `withdraw [--pq]`, `reconcile`, `pause`, `unpause`, `unpause-pq`).
+- `apps/cli/` — Operations CLI (`demo`, `benchmark`, `vault status`, `balances`, `beneficiary create`, `withdraw [--pq] [--pq-sig]`, `pq-sign <unpause|payout>`, `reconcile`, `pause`, `unpause`, `unpause-pq`).
 - `docs/` — `PRD.md`, `SPEC.md`, `BACKLOG.md`, `protocol-spike.md`, `demo-evidence.json`, `screenshots/`.
 
 ## Browser Support Policy (Operations Console)

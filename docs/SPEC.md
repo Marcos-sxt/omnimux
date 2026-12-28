@@ -1,9 +1,10 @@
-# SPEC — Programmable Omnibus Infrastructure (Especificação Técnica)
+# SPEC — OmniMux: Programmable Omnibus Infrastructure (Especificação Técnica)
 
-> **Status:** Especificação de referência para implementação  
-> **Documento de produto:** [PRD.md](./PRD.md)  
-> **Stack alvo:** Rust (Soroban SDK v30 / Protocol 30), TypeScript (Node 24, pnpm, NestJS), PostgreSQL 18, `@stellar/stellar-sdk` (suporte CAP-84)  
-> **Atualização:** 27 de dezembro de 2026
+> **Status:** Implementado & verificado na Stellar Testnet (Protocol 30.0.1 / `soroban-sdk 30.1.0`)  
+> **Documento de produto:** [PRD.md](./PRD.md) · **Evidências:** [demo-evidence.json](./demo-evidence.json)  
+> **Stack:** Rust (`soroban-sdk 30.1.0`, zero `unsafe`), TypeScript (Node 24, pnpm, NestJS, `@noble/post-quantum`), PostgreSQL 18, `@stellar/stellar-sdk` (CAP-84)  
+> **Atualização:** 28 de dezembro de 2026  
+> **Evoluções implementadas sobre o rascunho inicial:** deploy atômico via `pub fn __constructor(...)` (substituindo `initialize`), governança híbrida com verificação nativa FIPS 204 ML-DSA-44 (`payout_pq_approved` e `unpause_pq` com separação de domínio `env.ledger().network_id()` e suporte a assinatura offline `pqSignatureHex`), `sweep_to_cold` para carteira fria allowlisted, sequência lock-free no PostgreSQL (`002_hardening_sequence_and_regulated_events.sql`), classificação `COLD_REPLENISHMENT` (`003_cold_replenishment_classification.sql`), detecção de eventos regulados `clawback`/`burn`, reconciliação simétrica resistente a DoS e Console Web Operacional em `apps/api/public/`.
 
 ---
 

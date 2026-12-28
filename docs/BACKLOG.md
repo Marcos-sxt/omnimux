@@ -1,6 +1,7 @@
-# Backlog — Épicos e Tasks (Programmable Omnibus Infrastructure)
+# Backlog — Épicos e Tasks (OmniMux — Programmable Omnibus Infrastructure)
 
-> **Referências:** [PRD.md](./PRD.md) | [SPEC.md](./SPEC.md)  
+> **Status de Execução (28/12/2026):** **EP-0 a EP-6 (100% do MVP P0) concluídos e verificados na Stellar Testnet**, além dos entregáveis P1 de maior impacto (**Aprovação Tier-2 ML-DSA-44 Post-Quantum**, **Console Web Operacional**, **Multi-Asset XLM + tUSDC**, **Allowlisted Cold Sweep** e **Dual Scale Benchmarks**). Os itens restantes de P1 (CAP-71, SDK publicável) seguem no roadmap futuro documentado no [README.md](../README.md).  
+> **Referências:** [PRD.md](./PRD.md) | [SPEC.md](./SPEC.md) | [demo-evidence.json](./demo-evidence.json)  
 > **Organização:** Épicos ordenados por caminho crítico (`EP-0` → `EP-6` para MVP P0; `EP-7` para extensões P1).  
 > **Convenção:** Cada task tem entregável concreto, dependência explícita e *Definition of Done* (DoD) verificável.
 

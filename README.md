@@ -1,28 +1,35 @@
-# OmniMux — Programmable Omnibus Infrastructure on Stellar (CAP-84)
+# OmniMux — Programmable Omnibus Infrastructure on Stellar Protocol 30
 
-> **One Soroban contract. One million multi-asset deposit addresses. On-chain treasury policies and automated circuit breakers.**  
-> Built for **Stellar Hacks: Full Orbit (2026)** on **Stellar Protocol 30 (Bell)** and **CAP-84 (Muxed Contract Addresses)**.
+> **One Soroban contract. One million multi-asset CAP-84 (`W...`) deposit addresses. Post-quantum ML-DSA-44 treasury governance and DoS-safe automated circuit breakers.**  
+> Built for **Stellar Hacks: Full Orbit (2026)** combining two flagship **Protocol 30 ("Bell")** primitives: **CAP-84 (Muxed Contract Addresses)** + **FIPS 204 ML-DSA-44 Post-Quantum Signature Verification**.  
+> License: [MIT](./LICENSE)
+
+![OmniMux Operations Console (Live Stellar Testnet Protocol 30 Data)](./docs/screenshots/console-dark.png)
 
 ---
 
 ## What It Does
 
-**OmniMux** is an open-source reference omnibus infrastructure built on Stellar's new **CAP-84 (`W...`) muxed contract addresses**:
+**OmniMux** is an open-source reference omnibus infrastructure built for fintechs, exchanges, PSPs, and RWA platforms on Stellar:
 
-1. **One Contract, Unlimited Deposit Addresses (`W...`):** Provision dedicated deposit addresses for millions of users off-chain (`0 XLM` marginal cost, `0` on-chain transactions) pointing to a single shared Soroban **`OmnibusVault` (`C...`)**.
-2. **Multi-Asset Routing on the Same `W...` Address:** A single `W...` address (e.g. Alice's `muxed_id = 1001`) receives multiple Stellar Asset Contracts (**XLM SAC** and **tUSDC SAC** live on Testnet) with independent per-asset ledger accounting and independent on-chain payout policies.
-3. **Programmable On-Chain Treasury Guardrails (Soroban):** Unlike classic `G...`/`M...` accounts, the Soroban vault enforces hard rules even if an application's hot operator key is compromised:
-   - **Role separation:** `admin` (config/unpause), `operator` (payouts only), `guardian` (emergency pause only);
-   - **Per-transaction payout cap** (`max_payout_per_tx`);
-   - **Rolling-window velocity cap** (`max_payout_per_window` per `window_seconds`);
-   - **Bounded anti-replay protection without unbounded state rent:** `request_id: BytesN<32>` stored in Soroban `Temporary` storage with TTL extending past `valid_until_ledger`;
-   - **Emergency circuit breaker (`pause` / `unpause`).**
-4. **Production-Style Off-Chain Core:** Append-only **double-entry PostgreSQL 18 ledger** (integer/bigint math only, ordered row locks against concurrent double-spend), **idempotent CAP-67/CAP-84 event ingestion** with unassigned deposit quarantine, **uncertain-withdrawal recovery** (`is_request_used` + `valid_until_ledger`), and **reconciliation coupled to automatic `guardian` `pause()`** on balance divergence.
-5. **Operations Console Web UI + REST API + CLI:** Live dashboard served directly at `http://127.0.0.1:3000/` alongside `/v1/*` NestJS endpoints and an operational CLI.
+1. **One Contract, Unlimited Multi-Asset Deposit Addresses (`W...`):** Provision dedicated CAP-84 deposit addresses off-chain (`0 XLM` marginal cost, `0` on-chain transactions) pointing to a single shared Soroban **`OmnibusVault` (`C...`)**. A single `W...` address receives multiple Stellar Asset Contracts (**XLM SAC** and **tUSDC SAC** live on Testnet) with independent per-asset ledger accounting and independent on-chain payout policies.
+2. **Protocol 30 ML-DSA-44 Post-Quantum Governance & Tier-2 Dual-Control:**
+   - **Atomic `__constructor` deployment** (Soroban SDK 30.1.0, eliminating initialization front-running) registers a 1,312-byte **FIPS 204 ML-DSA-44** post-quantum treasury verifying key on-chain.
+   - **Tier-1 Hot Payouts (`payout`):** Fast operator payouts capped by per-tx limits (`max_payout_per_tx`) and a **fixed-window (tumbling bucket) velocity cap** (`max_payout_per_window` / `window_seconds`) with conservative TTLs safe for Protocol 28/30 faster ledgers.
+   - **Tier-2 High-Value Payouts (`payout_pq_approved`):** Payouts exceeding the hot-wallet cap (up to `max_tier2_payout_per_tx`) require BOTH hot `operator` auth AND an offline **ML-DSA-44 post-quantum signature** verified natively by Protocol 30's `env.crypto().ml_dsa_44_verify` host function.
+   - **Quantum-Safe Emergency Recovery (`unpause_pq`):** Recover a paused vault via a replay-protected ML-DSA-44 signature without keeping an Ed25519 `admin` secret on any online server.
+   - **Allowlisted Cold Wallet Sweep (`sweep_to_cold`):** Operator can sweep excess liquidity strictly to an admin-configured cold storage address.
+   - **Bounded Anti-Replay Without Unbounded Rent:** `request_id: BytesN<32>` stored in `Temporary` storage with TTL extending past `valid_until_ledger` (capped safely below network max TTL).
+3. **Production-Style Off-Chain Core (PostgreSQL 18 + NestJS):**
+   - Append-only **double-entry ledger** (`NUMERIC(38,0)` / `bigint`, zero floats, deterministic `ORDER BY id ASC FOR UPDATE` locking against concurrent double-spend);
+   - Lock-free PostgreSQL `SEQUENCE` for `muxed_id` allocation + paginated `GET /v1/beneficiaries`;
+   - **Idempotent CAP-67/CAP-84 ingestion** with safe cursor pagination (never skips events above page cap), unassigned deposit quarantine, and explicit detection of regulated asset **`clawback` and `burn`** events;
+   - **DoS-safe reconciliation:** positive surplus triggers a re-ingest double-check (preventing 1-stroop griefing attacks from pausing the vault), while negative shortfall (`onChain < ledger`) immediately triggers on-chain `guardian` `pause()`;
+   - **Role-scoped API key enforcement** (`X-API-Key` for `operator` / `guardian` / `admin`), strict DTO validation, OpenAPI 3.1 spec at `/v1/openapi.json`, and an interactive **Operations Console Web UI** at `http://127.0.0.1:3000/` (including live Testnet deposits and ML-DSA-44 actions).
 
 ## Who It Is For
 
-Stellar crossed **\$18.5B/month in payment volume**, **\$5B+ in tokenized real-world assets**, and added multiple new regulated stablecoins in 2026. **Fintechs, PSPs, exchanges, remittance apps, and RWA platforms** building on Stellar need pooled smart-contract custody with per-user deposit routing—without deploying a contract per user or losing programmable treasury controls.
+Stellar crossed **\$18.5B/month in payment volume** and **\$5B+ in tokenized real-world assets** in 2026 alongside new regulated stablecoins. **Fintechs, PSPs, exchanges, remittance apps, and RWA issuers** need pooled smart-contract custody with per-user deposit routing—without deploying a contract per user or leaving hot keys unconstrained.
 
 ---
 
@@ -30,113 +37,101 @@ Stellar crossed **\$18.5B/month in payment volume**, **\$5B+ in tokenized real-w
 
 ### Prerequisites
 
-- **Node.js `24+`** and **`pnpm 12+`**
+- **Node.js `22.12+`** (tested on Node `24.16`) and **`pnpm 12+`**
 - **Docker** (runs PostgreSQL 18 via `docker-compose.yml`)
-- **Rust** (`wasm32v1-none` target) and **`stellar` CLI `30.0.0+`** (only required if rebuilding the Soroban WASM; pre-tested source included)
+- **Optional (only if rebuilding Rust WASM from source):** Rust with `wasm32v1-none` target + `stellar` CLI `30.0.0+`. A verified, reproducible Protocol 30 `.wasm` artifact is included at [`contracts/omnibus-vault/artifacts/omnibus_vault.wasm`](./contracts/omnibus-vault/artifacts/omnibus_vault.wasm) (with [`SHA256SUMS`](./contracts/omnibus-vault/artifacts/SHA256SUMS)), so judges can run the full Testnet demo with **only Node + Docker**.
 
 ### One-Command Demo (Stellar Testnet)
 
-Clone, install, and run the **single command** that starts PostgreSQL 18, compiles all workspaces, deploys a fresh multi-asset `OmnibusVault` (`XLM` + `tUSDC` SACs) on Stellar Testnet via Friendbot, executes real CAP-84 deposits, idempotent replay, policy rejections, concurrency checks, divergence → automatic `guardian` circuit breaker, and runs the 1,000,000 `W...` address benchmark:
+Clone, install, and run **one command** to start PostgreSQL 18, compile TypeScript, deploy a fresh Protocol 30 multi-asset + ML-DSA-44 `OmnibusVault` on Testnet, execute real CAP-84 deposits, Tier-1/Tier-2 ML-DSA-44 payouts, cold sweep, shortfall circuit breaker, post-quantum recovery, and the scale benchmarks—and launch the Operations Console at `http://127.0.0.1:3000/`:
 
 ```bash
 pnpm install
-pnpm demo:all --fresh
+pnpm demo:all --fresh --serve
 ```
 
-Then launch the **Operations Console Web UI + REST API** at **`http://127.0.0.1:3000/`**:
-
-```bash
-pnpm api:dev
-```
-
-*(Optional)* Start the standalone ingestion & reconciliation worker in a second terminal:
-
-```bash
-pnpm worker:dev
-```
+*(Omit `--serve` to exit after printing the Stellar Expert links; start the Operations Console & API anytime with `pnpm api:dev`, and the standalone worker with `pnpm worker:dev`.)*
 
 ### Environment Variables
 
-No secrets are committed. Copy `.env.example` to `.env` if running manually, or let `pnpm demo:all --fresh` generate ephemeral Testnet Friendbot keys into `.env` automatically. See [AGENTS.md](./AGENTS.md) for the full variable reference.
+No secrets are committed. `.env.example` lists all variables (including optional `API_OPERATOR_KEY`, `API_GUARDIAN_KEY`, `API_ADMIN_KEY`). `pnpm demo:all --fresh` automatically generates ephemeral Testnet Friendbot keys into `.env` (gitignored). See [AGENTS.md](./AGENTS.md) for the full runbook.
 
 ---
 
-## Live Testnet Verification (Protocol 30)
+## Live Testnet Verification (Protocol 30 "Bell")
 
 All transactions below were executed on **Stellar Testnet (Protocol 30.0.1)** and recorded in [docs/demo-evidence.json](./docs/demo-evidence.json) and [docs/protocol-spike.md](./docs/protocol-spike.md):
 
-| Artifact / Flow | Testnet Address / Tx Hash | Explorer Link |
+| Artifact / On-Chain Event | Testnet Address / Tx Hash | Explorer |
 | --- | --- | --- |
-| **OmnibusVault (`C...`)** | `CDNWA2Y6DGIPOO2A4NVNRBBKF3RDAQK3ZCDWB66UHY2L7U2TE6C7NRUW` | [View Contract](https://stellar.expert/explorer/testnet/contract/CDNWA2Y6DGIPOO2A4NVNRBBKF3RDAQK3ZCDWB66UHY2L7U2TE6C7NRUW) |
+| **OmnibusVault (`C...`, atomic `__constructor`)** | `CDNRWYYKBM5VYXBVLB6BICXAEMI4XGRVZHYXRAM5NR3YGZRQGY5VMKEQ` | [View Contract](https://stellar.expert/explorer/testnet/contract/CDNRWYYKBM5VYXBVLB6BICXAEMI4XGRVZHYXRAM5NR3YGZRQGY5VMKEQ) |
 | **Native XLM SAC** | `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` | [View SAC](https://stellar.expert/explorer/testnet/contract/CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC) |
-| **tUSDC SAC (Multi-Asset)** | `CDMQ44FB25YN2FK37IFG4V5YUFE3U5GCTF6KNLPA3D6RQGQKFQ3FT3WP` | [View SAC](https://stellar.expert/explorer/testnet/contract/CDMQ44FB25YN2FK37IFG4V5YUFE3U5GCTF6KNLPA3D6RQGQKFQ3FT3WP) |
-| **Alice CAP-84 `W...` (`1001`)** | `WDNWA2Y6DGIPOO2A4NVNRBBKF3RDAQK3ZCDWB66UHY2L7U2TE6C7MAAAAAAAAAAD5E2TW` | *(Encoded off-chain; 0 XLM)* |
-| **Deposit: 100 XLM → Alice `W...`** | `8b2232a19c2251d2095f31b5aa57030189a7150856733d6cbaa3af9d6472462a` | [View Tx](https://stellar.expert/explorer/testnet/tx/8b2232a19c2251d2095f31b5aa57030189a7150856733d6cbaa3af9d6472462a) |
-| **Deposit: 250 tUSDC → Alice SAME `W...`** | `acded612ba52af417f15e0b05f79d13f39e5c886a03c8e68e02a509b81f632c8` | [View Tx](https://stellar.expert/explorer/testnet/tx/acded612ba52af417f15e0b05f79d13f39e5c886a03c8e68e02a509b81f632c8) |
-| **Deposit: 10 XLM → Direct `C...` (Unassigned)** | `516f8ce23fc4d6e3ee03cb66edfcfede67d01d1876648e0e144ddf8b2f751b28` | [View Tx](https://stellar.expert/explorer/testnet/tx/516f8ce23fc4d6e3ee03cb66edfcfede67d01d1876648e0e144ddf8b2f751b28) |
-| **Payout: 30 XLM (Confirmed)** | `3cf12e530ec2d97a2b33c307480e17069965e510cbf3275b0e691008c14f4788` | [View Tx](https://stellar.expert/explorer/testnet/tx/3cf12e530ec2d97a2b33c307480e17069965e510cbf3275b0e691008c14f4788) |
-| **Payout: 150 tUSDC (Independent Policy)** | `1543d325d118dabad8729cf3d6812c8917200ea097b14cf80cf51dec0d38e28f` | [View Tx](https://stellar.expert/explorer/testnet/tx/1543d325d118dabad8729cf3d6812c8917200ea097b14cf80cf51dec0d38e28f) |
-| **Circuit Breaker: Guardian `pause()`** | `3469b0d3529de4ca8fa8c8864ab53b541bd7abe798c1e4ff0634d6b74b802685` | [View Tx](https://stellar.expert/explorer/testnet/tx/3469b0d3529de4ca8fa8c8864ab53b541bd7abe798c1e4ff0634d6b74b802685) |
-| **Recovery: Admin `unpause()`** | `9910251bd749e0741cb2405fd2090835efa4b1e4829d1fe9faf4caf4296cb0bd` | [View Tx](https://stellar.expert/explorer/testnet/tx/9910251bd749e0741cb2405fd2090835efa4b1e4829d1fe9faf4caf4296cb0bd) |
-
-**On-chain rejections verified live during demo:**
-- `60 XLM > 50 XLM` per-tx cap → `EXCEEDS_PER_TX_LIMIT` (reservation released automatically)
-- `70 + 20 > 80 XLM` hourly velocity cap → `EXCEEDS_WINDOW_LIMIT` (while `150 tUSDC` succeeded under its own `500/tx, 1000/hr` policy)
-- Payout attempted after guardian pause → `VAULT_PAUSED`
+| **tUSDC SAC (Multi-Asset)** | `CDGUKEPUWQ73YKIB6RUQWCFGFM2DAHCUWT4Y7IZU25BPBBMNJBFQSUCI` | [View SAC](https://stellar.expert/explorer/testnet/contract/CDGUKEPUWQ73YKIB6RUQWCFGFM2DAHCUWT4Y7IZU25BPBBMNJBFQSUCI) |
+| **Alice CAP-84 `W...` (`1001`)** | `WDNRWYYKBM5VYXBVLB6BICXAEMI4XGRVZHYXRAM5NR3YGZRQGY5VMAAAAAAAAAAD5GKZC` | *(Encoded off-chain; 0 XLM)* |
+| **Deposit: 150 XLM → Alice `W...`** | `e775af0bced8367db66bd4646ebf2c24b2cb3b32173ab942731787a395c0e1bb` | [View Tx](https://stellar.expert/explorer/testnet/tx/e775af0bced8367db66bd4646ebf2c24b2cb3b32173ab942731787a395c0e1bb) |
+| **Deposit: 250 tUSDC → Alice SAME `W...`** | `fdab837f7375778012fbecb04c5a1c9f1463d10e7ff716ad01da1cb18987d38e` | [View Tx](https://stellar.expert/explorer/testnet/tx/fdab837f7375778012fbecb04c5a1c9f1463d10e7ff716ad01da1cb18987d38e) |
+| **Deposit: 10 XLM → Direct `C...` (Unassigned)** | `c23eac59891b557fb1886dc4e13645334f794612b79c7cf5f934ade5ed5a18e1` | [View Tx](https://stellar.expert/explorer/testnet/tx/c23eac59891b557fb1886dc4e13645334f794612b79c7cf5f934ade5ed5a18e1) |
+| **Tier-1 Hot Payout: 30 XLM** | `f1cede198dd5a94791ec82b2908d16a10f2ab688a90f040c5f23f2324fcdfb15` | [View Tx](https://stellar.expert/explorer/testnet/tx/f1cede198dd5a94791ec82b2908d16a10f2ab688a90f040c5f23f2324fcdfb15) |
+| **Tier-2 ML-DSA-44 PQ Payout: 75 XLM (> 50 hot cap!)** | `fac62e5e6ea67a1e32be39aaf3059b359f98d0d6f1db5849c7fbea9f728bbcff` | [View Tx](https://stellar.expert/explorer/testnet/tx/fac62e5e6ea67a1e32be39aaf3059b359f98d0d6f1db5849c7fbea9f728bbcff) |
+| **Independent Policy Payout: 150 tUSDC** | `06222e01eef1f4510a2999d26422d43b8b697946a61b4634ed426e77bb847fb3` | [View Tx](https://stellar.expert/explorer/testnet/tx/06222e01eef1f4510a2999d26422d43b8b697946a61b4634ed426e77bb847fb3) |
+| **Allowlisted Cold Wallet Sweep: 10 XLM** | `a015eaeb78989a1e42eb927c8a310d740a2fa52e51ae410a563ac7af3b6c35ef` | [View Tx](https://stellar.expert/explorer/testnet/tx/a015eaeb78989a1e42eb927c8a310d740a2fa52e51ae410a563ac7af3b6c35ef) |
+| **Circuit Breaker: Guardian `pause()` on `-10 XLM` shortfall** | `0a3de3d8753111fe7374b6e54ec94e1e3728be3f5fc112de1f93455bd07be090` | [View Tx](https://stellar.expert/explorer/testnet/tx/0a3de3d8753111fe7374b6e54ec94e1e3728be3f5fc112de1f93455bd07be090) |
+| **Post-Quantum Recovery: ML-DSA-44 `unpause_pq()`** | `c5849c685902e40797762e875b41e0f01e02174418cecf24b9b38b4be766b4ca` | [View Tx](https://stellar.expert/explorer/testnet/tx/c5849c685902e40797762e875b41e0f01e02174418cecf24b9b38b4be766b4ca) |
 
 ---
 
-## Scale Benchmark: "One Contract, 1,000,000 Deposit Addresses"
+## Dual Scale Benchmark: Off-Chain Encoding + Real PostgreSQL 18 Persistence
 
-Measured locally via `pnpm benchmark` against `CDNWA2Y6DGIPOO2A4NVNRBBKF3RDAQK3ZCDWB66UHY2L7U2TE6C7NRUW`:
+Measured via `pnpm benchmark` (transparently separating pure CAP-84 `W...` encoding from real PostgreSQL 18 persistence and indexed ingestion lookups):
 
-| Architecture | Deposit Addresses | Contracts Deployed | On-Chain Onboarding Txs | Measured Generation Time |
-| --- | ---: | ---: | ---: | --- |
-| **OmniMux (CAP-84 `W...`)** | **1,000,000** | **1** | **0** | **1.78s (561,081 addr/s)** |
-| 1 Contract per User | 1,000,000 | 1,000,000 | 1,000,000 | Hours/days + state rent per instance |
+| Benchmark | Volume | On-Chain Cost | Measured Result |
+| --- | ---: | --- | --- |
+| **Off-chain CAP-84 `W...` encoding** | **1,000,000 addresses** | **0 XLM (1 contract)** | **1.77s (`566,275 addr/s`)** |
+| **PostgreSQL 18 persisted provisioning + B-tree lookup** | **10,000 rows** | **0 XLM** | **249ms insert · p50 lookup `0.062ms`** |
+| Baseline: 1 Soroban contract per user | 1,000,000 contracts | 1,000,000 deploys + state rent | Hours/days on-chain |
 
 ---
 
-## Architecture & Automated Tests
+## Architecture & Automated Tests (29/29 Passing)
 
 ```mermaid
 flowchart LR
-    A["Alice (W / 1001)\nXLM + tUSDC"] --> V["OmnibusVault (C...)\nSoroban Protocol 30"]
+    A["Alice (W / 1001)\nXLM + tUSDC"] --> V["OmnibusVault (C...)\nProtocol 30: CAP-84 + ML-DSA-44"]
     B["Bruno (W / 1002)"] --> V
     C["Carla (W / 1003)"] --> V
-    V --> E["CAP-67/84 SAC Events\n(to_muxed_id)"]
+    V -->|"sweep_to_cold"| COLD["Allowlisted Cold Wallet"]
+    V --> E["CAP-67/84 SAC Events\n(transfer, mint, clawback, burn)"]
     E --> W["Worker (apps/worker)"]
-    W --> DB[("PostgreSQL 18\nDouble-Entry Ledger")]
-    W -->|"divergence != 0 -> pause()"| V
+    W --> DB[("PostgreSQL 18\nDouble-Entry Ledger + SEQUENCE")]
+    W -->|"shortfall < 0 -> pause()"| V
+    PQ["Offline ML-DSA-44 Key"] -.->|"Tier-2 payout / unpause_pq"| V
     API["NestJS API + Web Console\n(apps/api @ :3000)"] --> DB
-    API -->|"simulate + payout()"| V
-    CLI["CLI (apps/cli)"] --> API
+    API -->|"simulate + payout"| V
 ```
 
-Run the complete test suite (**22/22 automated tests** — integration & API tests run against an isolated `omnibus_test` database):
+All integration and HTTP E2E tests run against an isolated `omnibus_test` database (leaving your demo DB untouched):
 
 ```bash
-pnpm test:contract      # 8 Rust/Soroban unit tests (auth, caps, velocity window reset, TTL replay, pause/unpause)
-pnpm test               # 7 TS unit tests (CAP-84 uint64 codec + real Testnet Protocol 30 event fixtures)
-pnpm test:integration   # 5 PostgreSQL 18 integration tests (concurrency double-spend, 3x replay, uncertain recovery, circuit breaker)
-pnpm test:api           # 2 NestJS HTTP E2E tests (REST endpoints + Operations Console HTML delivery)
+pnpm test:contract      # 14 Rust/Soroban tests (atomic __constructor, ML-DSA-44 verify/tamper/replay, cold sweep, 60-step property invariants)
+pnpm test               # 8 TS unit tests (CAP-84 uint64 codec, real Testnet fixtures, clawback/burn, ML-DSA-44 sign/verify)
+pnpm test:integration   # 5 PostgreSQL 18 tests (lock-free sequence, 3x replay, 5x concurrent double-spend, uncertain recovery, 1-stroop DoS defense)
+pnpm test:api           # 2 NestJS HTTP E2E tests (console HTML, OpenAPI, role-scoped API auth, pagination, validation, shortfall pause)
 ```
 
 ---
 
-## Honest Scope: What's Done vs. Out of Scope
+## Honest Scope: Implemented vs. Out of Scope / Trade-offs
 
 ### Implemented & Verified
-- Protocol 30 / CAP-84 `OmnibusVault` Soroban contract (`soroban-sdk 30.1.0`, optimized `8,924`-byte WASM) deployed and verified on Testnet.
-- Multi-asset SAC support (`XLM` + `tUSDC`) routed through the same `W...` addresses with independent policies.
-- Append-only double-entry PostgreSQL 18 ledger, idempotent CAP-67/84 ingestion, unassigned deposit quarantine & reclassification, concurrent withdrawal locking, uncertain withdrawal recovery, and automatic guardian circuit breaker.
-- NestJS REST API, Operations Console Web UI (`http://127.0.0.1:3000/`), standalone worker, CLI, 1M-address benchmark, and 22 automated tests.
+- Protocol 30 `OmnibusVault` (`soroban-sdk 30.1.0`, zero `unsafe`, atomic `__constructor`, `ml_dsa_44_verify`, `sweep_to_cold`, conservative TTLs) + reproducible `.wasm` artifact.
+- Multi-asset SAC routing (`XLM` + `tUSDC` on the same `W...` address), double-entry PostgreSQL 18 ledger, DoS-safe reconciliation, regulated `clawback`/`burn` event capture, NestJS API with role-scoped API keys + OpenAPI 3.1, Operations Console Web UI with live Testnet deposit + ML-DSA-44 actions, and 29 automated tests.
 
-### Explicitly Out of Scope / Not Production-Ready
-- **Custodial trust model:** OmniMux is custodial omnibus infrastructure for operators; `W...` addresses do not provide trustless segregation or per-user on-chain signing keys.
-- **No mainnet funds, KYC/KYB, or HSM/KMS:** Testnet uses ephemeral Friendbot keys stored in local `.env` (gitignored); production deployment requires KMS/HSM key custody, audited contracts, and compliance controls.
-- **Public RPC retention:** Public Stellar RPC nodes retain a limited event window; production deployments require a dedicated RPC node or archival backfill layer.
-- **P1 roadmap (not yet implemented):** CAP-71 delegated authorization PoC, publishable external `@omnimux/sdk` package, and multi-tier approval thresholds.
+### Known Trade-offs & Out of Scope (Not Production Custody)
+- **Fixed (tumbling) velocity window:** Uses `timestamp / window_seconds` buckets for O(1) Soroban storage/gas efficiency. Boundary bursts across two adjacent buckets can theoretically reach up to 2× the bucket cap; rolling sub-buckets are a straightforward follow-up if stricter boundary smoothing is required.
+- **Custodial trust model:** `W...` addresses identify logical beneficiaries off-chain; they do not confer independent on-chain custody or user signing authority.
+- **Testnet-only keys:** Local `.env` stores ephemeral Friendbot keys and a Testnet ML-DSA-44 seed for demonstration; production deployments must isolate `admin`, `operator`, `guardian`, and ML-DSA-44 keys across separate KMS/HSM boundaries (never on the same host).
+- **Public RPC retention:** Public Stellar RPC nodes retain a short rolling event window; production requires a dedicated RPC node or archival backfill pipeline.
+- **Future roadmap (P1):** Browser wallet signing via Stellar Wallets Kit (Varial/Freighter), CAP-71 delegated auth evaluation, and publishable external SDK package.
 
 ---
 

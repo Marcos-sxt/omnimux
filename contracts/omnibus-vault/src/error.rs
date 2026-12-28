@@ -17,5 +17,8 @@ pub enum VaultError {
     RequestTtlTooLong = 11,
     DuplicateRequest = 12,
     ArithmeticOverflow = 13,
+    PqKeyNotConfigured = 14,
+    ExceedsTier2Limit = 15,
+    ColdWalletNotConfigured = 16,
+    InvalidDestination = 17,
 }
-

@@ -2,11 +2,12 @@ use soroban_sdk::{contracttype, Address, BytesN, Env};
 
 use crate::error::VaultError;
 
-const INSTANCE_TTL_THRESHOLD: u32 = 17_280; // ~1 day
+pub const MAX_REQUEST_TTL_CAP: u32 = 17_280; // ~1 day upper bound, safely under network max TTL
+const INSTANCE_TTL_THRESHOLD: u32 = 17_280;
 const INSTANCE_TTL_BUMP: u32 = 518_400; // ~30 days
 const PERSISTENT_TTL_THRESHOLD: u32 = 17_280;
 const PERSISTENT_TTL_BUMP: u32 = 518_400;
-const REQUEST_TTL_SAFETY_MARGIN: u32 = 100;
+const REQUEST_TTL_SAFETY_MARGIN: u32 = 120;
 const WINDOW_TTL_SAFETY_MARGIN: u32 = 240;
 
 #[contracttype]
@@ -26,6 +27,8 @@ pub struct VaultConfig {
     pub guardian: Address,
     pub paused: bool,
     pub max_request_ttl_ledgers: u32,
+    pub cold_wallet: Option<Address>,
+    pub pq_treasury_pubkey: Option<BytesN<1312>>,
 }
 
 #[contracttype]
@@ -33,12 +36,9 @@ pub struct VaultConfig {
 pub struct AssetPolicy {
     pub enabled: bool,
     pub max_payout_per_tx: i128,
+    pub max_tier2_payout_per_tx: i128,
     pub max_payout_per_window: i128,
     pub window_seconds: u64,
-}
-
-pub fn has_config(env: &Env) -> bool {
-    env.storage().instance().has(&DataKey::Config)
 }
 
 pub fn get_config(env: &Env) -> Result<VaultConfig, VaultError> {
@@ -86,7 +86,8 @@ pub fn mark_request_used(
     env.storage().temporary().set(&key, &true);
     let ttl = valid_until_ledger
         .saturating_sub(current_ledger)
-        .saturating_add(REQUEST_TTL_SAFETY_MARGIN);
+        .saturating_add(REQUEST_TTL_SAFETY_MARGIN)
+        .min(518_400);
     env.storage().temporary().extend_ttl(&key, ttl, ttl);
 }
 
@@ -104,11 +105,13 @@ pub fn set_window_spent(
 ) {
     let key = DataKey::WindowSpent(asset.clone(), bucket);
     env.storage().temporary().set(&key, &new_spent);
-    // Conservative ledger duration estimate (~4s/ledger) + margin so the bucket outlives the window
-    let window_ledgers = ((window_seconds / 4) as u32).saturating_add(WINDOW_TTL_SAFETY_MARGIN);
-    let capped_ttl = window_ledgers.min(518_400);
+    // Conservative ~2s/ledger divisor (Protocol 28/30 faster ledgers) + safety margin
+    let window_ledgers = (window_seconds / 2)
+        .min(518_400) as u32;
+    let capped_ttl = window_ledgers
+        .saturating_add(WINDOW_TTL_SAFETY_MARGIN)
+        .min(518_400);
     env.storage()
         .temporary()
         .extend_ttl(&key, capped_ttl, capped_ttl);
 }
-

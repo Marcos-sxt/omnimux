@@ -1,0 +1,36 @@
+{
+  "name": "omnimux",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm -r --if-present build",
+    "test": "pnpm --filter @omnibus/shared test",
+    "test:contract": "cargo test --manifest-path contracts/omnibus-vault/Cargo.toml",
+    "build:contract": "stellar contract build --manifest-path contracts/omnibus-vault/Cargo.toml",
+    "test:integration": "pnpm --filter @omnibus/shared test:integration",
+    "test:api": "pnpm --filter @omnibus/api test",
+    "db:up": "docker compose up -d postgres",
+    "db:down": "docker compose down",
+    "db:migrate": "tsx db/migrate.ts up",
+    "db:reset": "tsx db/migrate.ts reset",
+    "spike": "node scripts/spike/run-spike.ts",
+    "deploy:vault": "tsx scripts/deploy-vault.ts",
+    "demo:all": "tsx scripts/demo-all.ts",
+    "benchmark": "pnpm --filter @omnibus/cli start -- benchmark",
+    "api:dev": "pnpm --filter @omnibus/api dev",
+    "worker:dev": "pnpm --filter @omnibus/worker dev",
+    "cli": "pnpm --filter @omnibus/cli start --"
+  },
+  "devDependencies": {
+    "@omnibus/shared": "workspace:*",
+    "@stellar/stellar-sdk": "17.5.0",
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.15.4",
+    "dotenv": "^16.5.0",
+    "pg": "^8.16.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.8.2",
+    "vitest": "^3.2.0"
+  }
+}

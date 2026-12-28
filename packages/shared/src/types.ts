@@ -1,0 +1,153 @@
+export type LedgerAccountType =
+  | 'VAULT_ASSET'
+  | 'BENEFICIARY_AVAILABLE'
+  | 'BENEFICIARY_RESERVED'
+  | 'UNASSIGNED_LIABILITY';
+
+export type JournalEntryType =
+  | 'DEPOSIT'
+  | 'UNASSIGNED_DEPOSIT'
+  | 'UNASSIGNED_ASSIGNED'
+  | 'WITHDRAWAL_RESERVE'
+  | 'WITHDRAWAL_CONFIRM'
+  | 'WITHDRAWAL_RELEASE'
+  | 'ADJUSTMENT';
+
+export type JournalDirection = 'DEBIT' | 'CREDIT';
+
+export type UnassignedReason =
+  | 'MISSING_MUXED_ID'
+  | 'UNKNOWN_MUXED_ID'
+  | 'DISABLED_VIRTUAL_ACCOUNT'
+  | 'NON_UINT64_MUXED_ID';
+
+export type WithdrawalStatus =
+  | 'RESERVED'
+  | 'SUBMITTED'
+  | 'CONFIRMED'
+  | 'FAILED_RELEASED'
+  | 'UNCERTAIN_RECONCILING';
+
+export const VAULT_ERROR_MAP: Record<number, { code: string; message: string }> = {
+  1: { code: 'ALREADY_INITIALIZED', message: 'Vault is already initialized' },
+  2: { code: 'NOT_INITIALIZED', message: 'Vault is not initialized' },
+  3: { code: 'UNAUTHORIZED', message: 'Caller is not authorized' },
+  4: { code: 'VAULT_PAUSED', message: 'Vault is paused by circuit breaker' },
+  5: { code: 'ASSET_NOT_ENABLED', message: 'Asset is not enabled in vault policy' },
+  6: { code: 'INVALID_AMOUNT', message: 'Amount must be greater than zero' },
+  7: { code: 'INVALID_POLICY', message: 'Invalid asset or vault policy parameters' },
+  8: { code: 'EXCEEDS_PER_TX_LIMIT', message: 'Payout exceeds max_payout_per_tx limit' },
+  9: { code: 'EXCEEDS_WINDOW_LIMIT', message: 'Payout exceeds max_payout_per_window velocity cap' },
+  10: { code: 'REQUEST_EXPIRED', message: 'Payout request valid_until_ledger has expired' },
+  11: { code: 'REQUEST_TTL_TOO_LONG', message: 'Payout valid_until_ledger exceeds max TTL' },
+  12: { code: 'DUPLICATE_REQUEST', message: 'Payout request_id was already executed' },
+  13: { code: 'ARITHMETIC_OVERFLOW', message: 'Arithmetic overflow in policy calculation' },
+};
+
+export function parseContractError(rawMessage: string): {
+  code: string;
+  message: string;
+  isDeterministicPolicyError: boolean;
+} {
+  const match = rawMessage.match(/Error\(Contract,\s*#(\d+)\)/);
+  if (match) {
+    const num = Number(match[1]);
+    const mapped = VAULT_ERROR_MAP[num];
+    if (mapped) {
+      return { ...mapped, isDeterministicPolicyError: true };
+    }
+    return {
+      code: `CONTRACT_ERROR_${num}`,
+      message: rawMessage,
+      isDeterministicPolicyError: true,
+    };
+  }
+  if (rawMessage.includes('Error(Auth,') || rawMessage.includes('InvalidAction')) {
+    return {
+      code: 'UNAUTHORIZED',
+      message: rawMessage,
+      isDeterministicPolicyError: true,
+    };
+  }
+  return {
+    code: 'RPC_OR_EXECUTION_ERROR',
+    message: rawMessage,
+    isDeterministicPolicyError: false,
+  };
+}
+
+export interface VaultRow {
+  id: string;
+  network: string;
+  name: string;
+  contract_id: string;
+  admin_address: string;
+  operator_address: string;
+  guardian_address: string;
+  next_muxed_id: string;
+  is_paused: boolean;
+  created_at: Date;
+}
+
+export interface AssetRow {
+  id: string;
+  vault_id: string;
+  code: string;
+  sac_contract_id: string;
+  decimals: number;
+  max_payout_per_tx: string;
+  max_payout_per_window: string;
+  window_seconds: string;
+  enabled: boolean;
+}
+
+export interface AppConfig {
+  stellarNetwork: string;
+  stellarNetworkPassphrase: string;
+  stellarRpcUrl: string;
+  databaseUrl: string;
+  vaultContractId: string;
+  sacContractId: string;
+  tusdcSacContractId: string;
+  tusdcIssuerSecret: string;
+  vaultAssetCode: string;
+  vaultAssetDecimals: number;
+  vaultAdminSecret: string;
+  vaultOperatorSecret: string;
+  vaultGuardianSecret: string;
+  apiPort: number;
+  apiBaseUrl: string;
+  workerPollIntervalMs: number;
+  reconcileIntervalMs: number;
+  autoPauseOnDivergence: boolean;
+  withdrawalValidTtlLedgers: number;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  return {
+    stellarNetwork: env.STELLAR_NETWORK ?? 'testnet',
+    stellarNetworkPassphrase:
+      env.STELLAR_NETWORK_PASSPHRASE ?? 'Test SDF Network ; September 2015',
+    stellarRpcUrl: env.STELLAR_RPC_URL ?? 'https://soroban-testnet.stellar.org',
+    databaseUrl:
+      env.DATABASE_URL ?? 'postgres://omnibus:omnibus@127.0.0.1:5432/omnibus',
+    vaultContractId: env.VAULT_CONTRACT_ID ?? '',
+    sacContractId:
+      env.SAC_CONTRACT_ID ??
+      'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC',
+    tusdcSacContractId: env.TUSDC_SAC_CONTRACT_ID ?? '',
+    tusdcIssuerSecret: env.TUSDC_ISSUER_SECRET ?? '',
+    vaultAssetCode: env.VAULT_ASSET_CODE ?? 'XLM',
+    vaultAssetDecimals: Number(env.VAULT_ASSET_DECIMALS ?? '7'),
+    vaultAdminSecret: env.VAULT_ADMIN_SECRET ?? '',
+    vaultOperatorSecret: env.VAULT_OPERATOR_SECRET ?? '',
+    vaultGuardianSecret: env.VAULT_GUARDIAN_SECRET ?? '',
+    apiPort: Number(env.API_PORT ?? '3000'),
+    apiBaseUrl: env.API_BASE_URL ?? 'http://127.0.0.1:3000',
+    workerPollIntervalMs: Number(env.WORKER_POLL_INTERVAL_MS ?? '5000'),
+    reconcileIntervalMs: Number(env.RECONCILE_INTERVAL_MS ?? '30000'),
+    autoPauseOnDivergence: (env.AUTO_PAUSE_ON_DIVERGENCE ?? 'true').toLowerCase() === 'true',
+    withdrawalValidTtlLedgers: Number(env.WITHDRAWAL_VALID_TTL_LEDGERS ?? '60'),
+  };
+}
+

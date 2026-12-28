@@ -14,7 +14,7 @@
           <div class="brand-mark" aria-hidden="true">OM</div>
           <div>
             <h1 class="brand-title">OmniMux</h1>
-            <p class="brand-sub">Programmable Omnibus Infrastructure · Stellar CAP-84 (Protocol 30)</p>
+            <p class="brand-sub">Programmable Omnibus Infrastructure · Stellar Protocol 30 (CAP-84 + ML-DSA-44)</p>
           </div>
         </div>
         <div class="topbar-actions">
@@ -23,6 +23,7 @@
           <button type="button" id="btn-ingest" class="btn btn-secondary">Run Ingestion</button>
           <button type="button" id="btn-reconcile" class="btn btn-primary">Reconcile</button>
           <button type="button" id="btn-pause-toggle" class="btn btn-danger">Pause Vault</button>
+          <button type="button" id="btn-unpause-pq" class="btn btn-primary" hidden>PQ Unpause (ML-DSA-44)</button>
         </div>
       </div>
     </header>
@@ -42,8 +43,12 @@
           <span id="vault-network-ledger" class="meta-value mono">—</span>
         </div>
         <div class="meta-item">
-          <span class="meta-label">Governance Roles</span>
+          <span class="meta-label">Governance &amp; Cold Allowlist</span>
           <span id="vault-roles" class="meta-value mono">—</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">Protocol 30 Post-Quantum</span>
+          <span id="vault-pq-status" class="meta-value">—</span>
         </div>
       </section>
 
@@ -59,7 +64,7 @@
         <div class="section-header">
           <div>
             <h2 id="beneficiaries-heading">Beneficiaries &amp; CAP-84 Virtual Accounts (W…)</h2>
-            <p class="muted">Every W… address routes deposits into the shared vault contract with zero on-chain deployment cost.</p>
+            <p class="muted">Every W… address routes multi-asset deposits into the shared vault with zero on-chain deployment cost.</p>
           </div>
           <div class="section-actions">
             <button type="button" id="btn-open-beneficiary" class="btn btn-primary">+ New Beneficiary</button>
@@ -69,18 +74,16 @@
         <div tabindex="0" role="region" aria-labelledby="beneficiaries-caption" class="table-wrapper">
           <table class="data-table beneficiaries-table">
             <caption id="beneficiaries-caption" class="sr-only">Beneficiaries and virtual accounts</caption>
-            <thead>
+            <thead id="beneficiaries-thead">
               <tr>
                 <th scope="col">Beneficiary</th>
                 <th scope="col">Muxed ID</th>
                 <th scope="col">CAP-84 Deposit Address (W…)</th>
-                <th scope="col">XLM Balance</th>
-                <th scope="col">tUSDC Balance</th>
                 <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody id="beneficiaries-tbody">
-              <tr><td colspan="6" class="empty-cell">Loading beneficiaries…</td></tr>
+              <tr><td colspan="4" class="empty-cell">Loading beneficiaries…</td></tr>
             </tbody>
           </table>
         </div>
@@ -114,7 +117,7 @@
         <section aria-labelledby="alerts-heading" class="section">
           <div class="section-header">
             <h2 id="alerts-heading">Reconciliation &amp; Circuit Breaker Alerts</h2>
-            <span class="muted">Automatic guardian pause on balance divergence</span>
+            <span class="muted">DoS-safe double-check on surplus · immediate pause on shortfall</span>
           </div>
           <div tabindex="0" role="region" aria-labelledby="alerts-caption" class="table-wrapper">
             <table class="data-table alerts-table">
@@ -139,6 +142,7 @@
         <p>
           <strong>Trust Model Notice:</strong> OmniMux is custodial omnibus reference infrastructure.
           <code>W…</code> addresses identify logical beneficiaries off-chain and do not confer independent on-chain custody or signing authority.
+          API spec: <a href="/v1/openapi.json" target="_blank" rel="noopener noreferrer">/v1/openapi.json</a>.
         </p>
       </footer>
     </main>
@@ -147,19 +151,42 @@
     <dialog id="dialog-beneficiary" aria-labelledby="dialog-ben-title" closedby="any">
       <div class="dialog-body">
         <h1 id="dialog-ben-title">Provision Beneficiary (W…)</h1>
-        <p class="muted">Allocates a unique <code>uint64</code> muxed ID and encodes a CAP-84 deposit address off-chain.</p>
+        <p class="muted">Allocates a lock-free <code>uint64</code> muxed ID and encodes a CAP-84 deposit address off-chain.</p>
         <form id="form-beneficiary" class="dialog-form">
           <label class="field">
             <span>External Reference</span>
-            <input type="text" name="externalRef" placeholder="e.g. diana-01" required autofocus />
+            <input type="text" name="externalRef" placeholder="e.g. diana-01" maxlength="80" required autofocus />
           </label>
           <label class="field">
             <span>Display Name</span>
-            <input type="text" name="displayName" placeholder="e.g. Diana Costa" required />
+            <input type="text" name="displayName" placeholder="e.g. Diana Costa" maxlength="120" required />
           </label>
           <div class="dialog-actions">
             <button type="button" class="btn btn-secondary" data-close-dialog="dialog-beneficiary">Cancel</button>
             <button type="submit" class="btn btn-primary">Create Virtual Account</button>
+          </div>
+        </form>
+      </div>
+    </dialog>
+
+    <!-- Native modal dialog: Live Testnet Deposit -->
+    <dialog id="dialog-deposit" aria-labelledby="dialog-dep-title" closedby="any">
+      <div class="dialog-body">
+        <h1 id="dialog-dep-title">Send Live Testnet Deposit (CAP-84)</h1>
+        <p id="dep-subtitle" class="muted"></p>
+        <form id="form-deposit" class="dialog-form">
+          <input type="hidden" name="wAddress" />
+          <label class="field">
+            <span>Asset</span>
+            <select name="assetCode" id="dep-asset-select"></select>
+          </label>
+          <label class="field">
+            <span>Amount (human units, e.g. 25)</span>
+            <input type="number" name="amountHuman" step="0.0000001" min="0.0000001" value="25" required autofocus />
+          </label>
+          <div class="dialog-actions">
+            <button type="button" class="btn btn-secondary" data-close-dialog="dialog-deposit">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="btn-submit-deposit">Send Real Testnet Tx</button>
           </div>
         </form>
       </div>
@@ -181,12 +208,20 @@
             <input type="text" name="destinationAddress" placeholder="G..." required autofocus />
           </label>
           <label class="field">
-            <span>Amount (human units, e.g. 10 = 100000000 stroops)</span>
+            <span>Amount (human units, e.g. 10)</span>
             <input type="number" name="amountHuman" step="0.0000001" min="0.0000001" placeholder="10" required />
+          </label>
+          <label class="field">
+            <span>Idempotency-Key (reuse to verify idempotent replay)</span>
+            <input type="text" name="idempotencyKey" maxlength="128" required />
+          </label>
+          <label class="checkbox-field">
+            <input type="checkbox" name="tier2PqApproved" />
+            <span>Sign as Tier-2 High-Value Payout (Protocol 30 ML-DSA-44 Post-Quantum Dual-Control)</span>
           </label>
           <div class="dialog-actions">
             <button type="button" class="btn btn-secondary" data-close-dialog="dialog-withdraw">Cancel</button>
-            <button type="submit" class="btn btn-primary">Submit Payout</button>
+            <button type="submit" class="btn btn-primary" id="btn-submit-withdraw">Submit Payout</button>
           </div>
         </form>
       </div>
@@ -214,4 +249,3 @@
     <script type="module" src="/app.js"></script>
   </body>
 </html>
-

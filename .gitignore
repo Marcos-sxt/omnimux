@@ -8,3 +8,6 @@ target/
 coverage/
 scripts/spike/spike-vault/target/
 dorahacks/
+db/*.js
+db/*.d.ts
+db/*.js.map

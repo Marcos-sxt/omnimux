@@ -494,32 +494,26 @@ a:hover {
     background: var(--surface-2);
   }
 
-  .beneficiaries-table {
-    --label-2: "Muxed ID";
-    --label-3: "W-Address";
-    --label-4: "XLM";
-    --label-5: "tUSDC";
-    --label-6: "Actions";
+  .data-table td[data-label]::before {
+    content: attr(data-label) ": ";
+    font-weight: 600;
+    color: var(--muted);
   }
+}
 
-  .unassigned-table {
-    --label-2: "Reason";
-    --label-3: "Status";
-    --label-4: "Tx";
-    --label-5: "Action";
-  }
+.row-actions {
+  display: inline-flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
 
-  .alerts-table {
-    --label-2: "Asset / Divergence";
-    --label-3: "Action";
-    --label-4: "Details";
-  }
-
-  .data-table td:nth-child(2)::before { content: var(--label-2) ": "; font-weight: 600; color: var(--muted); }
-  .data-table td:nth-child(3)::before { content: var(--label-3) ": "; font-weight: 600; color: var(--muted); }
-  .data-table td:nth-child(4)::before { content: var(--label-4) ": "; font-weight: 600; color: var(--muted); }
-  .data-table td:nth-child(5)::before { content: var(--label-5) ": "; font-weight: 600; color: var(--muted); }
-  .data-table td:nth-child(6)::before { content: var(--label-6) ": "; font-weight: 600; color: var(--muted); }
+.checkbox-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  color: var(--text);
+  cursor: pointer;
 }
 
 /* Native <dialog> styling (Modern Web Guidance) */

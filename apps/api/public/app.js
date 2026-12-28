@@ -8,6 +8,15 @@ const state = {
   health: null,
 };
 
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function formatUnits(rawStr, decimals = 7) {
   if (rawStr === null || rawStr === undefined) return '—';
   const n = BigInt(rawStr);
@@ -62,27 +71,36 @@ function renderVault() {
 
   const badge = document.getElementById('vault-status-badge');
   const pauseBtn = document.getElementById('btn-pause-toggle');
+  const pqUnpauseBtn = document.getElementById('btn-unpause-pq');
+
   if (v.isPaused) {
     badge.textContent = 'PAUSED (Circuit Breaker)';
     badge.className = 'badge badge-danger';
-    pauseBtn.textContent = 'Unpause Vault (Admin)';
-    pauseBtn.className = 'btn btn-primary';
+    pauseBtn.textContent = 'Unpause (Admin)';
+    pauseBtn.className = 'btn btn-secondary';
+    pqUnpauseBtn.hidden = !v.roles?.hasPqTreasuryKey;
   } else {
     badge.textContent = 'ACTIVE';
     badge.className = 'badge badge-ok';
     pauseBtn.textContent = 'Pause Vault';
     pauseBtn.className = 'btn btn-danger';
+    pqUnpauseBtn.hidden = true;
   }
 
   const link = document.getElementById('vault-contract-link');
   link.textContent = v.contractId;
-  link.href = `${EXPLORER_BASE}/contract/${v.contractId}`;
+  link.href = `${EXPLORER_BASE}/contract/${encodeURIComponent(v.contractId)}`;
 
   document.getElementById('vault-network-ledger').textContent =
     `${v.network} · checkpoint #${h?.checkpointLedger ?? '—'} · latest #${h?.latestLedger ?? '—'}`;
 
   document.getElementById('vault-roles').textContent =
-    `admin ${shortAddr(v.roles.admin)} · op ${shortAddr(v.roles.operator)} · guard ${shortAddr(v.roles.guardian)}`;
+    `admin ${shortAddr(v.roles.admin)} · op ${shortAddr(v.roles.operator)} · guard ${shortAddr(v.roles.guardian)}${v.roles.coldWallet ? ` · cold ${shortAddr(v.roles.coldWallet)}` : ''}`;
+
+  const pqEl = document.getElementById('vault-pq-status');
+  pqEl.innerHTML = v.roles?.hasPqTreasuryKey
+    ? '<span class="badge badge-ok">ML-DSA-44 ENABLED (FIPS 204)</span>'
+    : '<span class="badge badge-neutral">Not configured</span>';
 
   const grid = document.getElementById('asset-cards');
   grid.innerHTML = '';
@@ -91,42 +109,45 @@ function renderVault() {
     const ledgerAsset = BigInt(a.ledger.vaultAssetBalance);
     const div = onChain !== null ? onChain - ledgerAsset : null;
     const ok = div === 0n && a.ledger.balanced;
+    const safeCode = escapeHtml(a.code);
+    const safeSac = escapeHtml(a.sacContractId);
 
     const card = document.createElement('article');
     card.className = 'asset-card';
     card.innerHTML = `
       <div class="asset-card-head">
         <div>
-          <h3 class="asset-code">${a.code}</h3>
-          <a class="mono" href="${EXPLORER_BASE}/contract/${a.sacContractId}" target="_blank" rel="noopener noreferrer">
-            SAC ${shortAddr(a.sacContractId)}
+          <h3 class="asset-code">${safeCode}</h3>
+          <a class="mono" href="${EXPLORER_BASE}/contract/${encodeURIComponent(a.sacContractId)}" target="_blank" rel="noopener noreferrer">
+            SAC ${escapeHtml(shortAddr(safeSac))}
           </a>
         </div>
         <span class="badge ${ok ? 'badge-ok' : 'badge-danger'}">
-          ${ok ? 'BALANCED (0 div)' : `DIVERGENCE: ${formatUnits(div?.toString() ?? '0', a.decimals)}`}
+          ${ok ? 'BALANCED (0 div)' : `DIVERGENCE: ${escapeHtml(formatUnits(div?.toString() ?? '0', a.decimals))}`}
         </span>
       </div>
       <div class="stat-grid">
         <div class="stat">
           <div class="stat-label">On-Chain Vault Balance</div>
-          <div class="stat-value">${formatUnits(a.onChainBalance, a.decimals)} ${a.code}</div>
+          <div class="stat-value">${escapeHtml(formatUnits(a.onChainBalance, a.decimals))} ${safeCode}</div>
         </div>
         <div class="stat">
           <div class="stat-label">Ledger Asset Balance</div>
-          <div class="stat-value">${formatUnits(a.ledger.vaultAssetBalance, a.decimals)} ${a.code}</div>
+          <div class="stat-value">${escapeHtml(formatUnits(a.ledger.vaultAssetBalance, a.decimals))} ${safeCode}</div>
         </div>
         <div class="stat">
           <div class="stat-label">Beneficiaries Available</div>
-          <div class="stat-value">${formatUnits(a.ledger.totalAvailable, a.decimals)} ${a.code}</div>
+          <div class="stat-value">${escapeHtml(formatUnits(a.ledger.totalAvailable, a.decimals))} ${safeCode}</div>
         </div>
         <div class="stat">
           <div class="stat-label">Reserved / Unassigned</div>
-          <div class="stat-value">${formatUnits(a.ledger.totalReserved, a.decimals)} / ${formatUnits(a.ledger.totalUnassigned, a.decimals)}</div>
+          <div class="stat-value">${escapeHtml(formatUnits(a.ledger.totalReserved, a.decimals))} / ${escapeHtml(formatUnits(a.ledger.totalUnassigned, a.decimals))}</div>
         </div>
       </div>
       <div class="policy-row">
-        <span><strong>Max / tx:</strong> ${formatUnits(a.policy.maxPayoutPerTx, a.decimals)} ${a.code}</span>
-        <span><strong>Velocity cap:</strong> ${formatUnits(a.policy.maxPayoutPerWindow, a.decimals)} ${a.code} / ${a.policy.windowSeconds}s</span>
+        <span><strong>Tier-1 hot cap:</strong> ${escapeHtml(formatUnits(a.policy.maxPayoutPerTx, a.decimals))} ${safeCode}</span>
+        <span><strong>Tier-2 ML-DSA cap:</strong> ${escapeHtml(formatUnits(a.policy.maxTier2PayoutPerTx, a.decimals))} ${safeCode}</span>
+        <span><strong>Fixed-window cap:</strong> ${escapeHtml(formatUnits(a.policy.maxPayoutPerWindow, a.decimals))} ${safeCode} / ${escapeHtml(a.policy.windowSeconds)}s</span>
       </div>
     `;
     grid.appendChild(card);
@@ -134,33 +155,60 @@ function renderVault() {
 }
 
 function renderBeneficiaries() {
+  const assets = state.vault?.assets ?? [];
+  const thead = document.getElementById('beneficiaries-thead');
   const tbody = document.getElementById('beneficiaries-tbody');
+
+  // Dynamic headers for ANY configured assets (XLM, tUSDC, EURC, etc.)
+  const headerCols = [
+    '<th scope="col">Beneficiary</th>',
+    '<th scope="col">Muxed ID</th>',
+    '<th scope="col">CAP-84 Deposit Address (W…)</th>',
+    ...assets.map((a) => `<th scope="col">${escapeHtml(a.code)} Balance</th>`),
+    '<th scope="col">Actions</th>',
+  ];
+  thead.innerHTML = `<tr>${headerCols.join('')}</tr>`;
+
+  const colCount = 4 + assets.length;
   if (!state.beneficiaries.length) {
-    tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">No beneficiaries provisioned yet.</td></tr>';
+    tbody.innerHTML = `<tr><td colspan="${colCount}" class="empty-cell">No beneficiaries provisioned yet.</td></tr>`;
     return;
   }
 
   tbody.innerHTML = '';
   for (const b of state.beneficiaries) {
-    const xlm = b.balances?.XLM ?? { available: '0', reserved: '0' };
-    const tusdc = b.balances?.tUSDC ?? { available: '0', reserved: '0' };
     const tr = document.createElement('tr');
+    const safeName = escapeHtml(b.displayName);
+    const safeRef = escapeHtml(b.externalRef);
+    const safeMuxed = escapeHtml(b.virtualAccount.muxedId);
+    const safeW = escapeHtml(b.virtualAccount.wAddress);
+    const safeBenId = escapeHtml(b.beneficiaryId);
+
+    const balanceTds = assets
+      .map((a) => {
+        const bal = b.balances?.[a.code] ?? { available: '0', reserved: '0' };
+        return `<td class="mono" data-label="${escapeHtml(a.code)}">${escapeHtml(formatUnits(bal.available, a.decimals))} <span class="muted">(${escapeHtml(formatUnits(bal.reserved, a.decimals))} res)</span></td>`;
+      })
+      .join('');
+
     tr.innerHTML = `
       <th scope="row">
-        <div>${b.displayName}</div>
-        <div class="muted mono">${b.externalRef}</div>
+        <div>${safeName}</div>
+        <div class="muted mono">${safeRef}</div>
       </th>
-      <td class="mono">${b.virtualAccount.muxedId}</td>
-      <td>
+      <td class="mono" data-label="Muxed ID">${safeMuxed}</td>
+      <td data-label="W-Address">
         <div class="w-cell">
-          <span class="mono w-truncate" title="${b.virtualAccount.wAddress}">${b.virtualAccount.wAddress}</span>
-          <button type="button" class="btn btn-secondary btn-sm" data-copy="${b.virtualAccount.wAddress}">Copy</button>
+          <span class="mono w-truncate" title="${safeW}">${safeW}</span>
+          <button type="button" class="btn btn-secondary btn-sm" data-copy="${safeW}">Copy</button>
         </div>
       </td>
-      <td class="mono">${formatUnits(xlm.available)} <span class="muted">(${formatUnits(xlm.reserved)} res)</span></td>
-      <td class="mono">${formatUnits(tusdc.available)} <span class="muted">(${formatUnits(tusdc.reserved)} res)</span></td>
-      <td>
-        <button type="button" class="btn btn-secondary btn-sm" data-withdraw-id="${b.beneficiaryId}">Withdraw</button>
+      ${balanceTds}
+      <td data-label="Actions">
+        <div class="row-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-deposit-w="${safeW}" data-deposit-name="${safeName}">Deposit</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-withdraw-id="${safeBenId}">Withdraw</button>
+        </div>
       </td>
     `;
     tbody.appendChild(tr);
@@ -177,15 +225,17 @@ function renderUnassigned() {
   tbody.innerHTML = '';
   for (const u of state.unassigned) {
     const tr = document.createElement('tr');
+    const safeId = escapeHtml(u.id);
+    const safeStatus = escapeHtml(u.status);
     tr.innerHTML = `
-      <th scope="row" class="mono">${formatUnits(u.amount)} ${u.asset_code}</th>
-      <td class="mono">${u.reason}</td>
-      <td><span class="badge ${u.status === 'OPEN' ? 'badge-warn' : 'badge-ok'}">${u.status}</span></td>
-      <td class="mono"><a href="${EXPLORER_BASE}/tx/${u.tx_hash}" target="_blank" rel="noopener noreferrer">${shortAddr(u.tx_hash)}</a></td>
-      <td>
+      <th scope="row" class="mono">${escapeHtml(formatUnits(u.amount))} ${escapeHtml(u.asset_code)}</th>
+      <td class="mono" data-label="Reason">${escapeHtml(u.reason)}</td>
+      <td data-label="Status"><span class="badge ${u.status === 'OPEN' ? 'badge-warn' : 'badge-ok'}">${safeStatus}</span></td>
+      <td class="mono" data-label="Tx"><a href="${EXPLORER_BASE}/tx/${encodeURIComponent(u.tx_hash)}" target="_blank" rel="noopener noreferrer">${escapeHtml(shortAddr(u.tx_hash))}</a></td>
+      <td data-label="Action">
         ${
           u.status === 'OPEN'
-            ? `<button type="button" class="btn btn-secondary btn-sm" data-assign-id="${u.id}">Assign</button>`
+            ? `<button type="button" class="btn btn-secondary btn-sm" data-assign-id="${safeId}">Assign</button>`
             : '<span class="muted">Resolved</span>'
         }
       </td>
@@ -204,11 +254,12 @@ function renderAlerts() {
   tbody.innerHTML = '';
   for (const al of state.alerts) {
     const tr = document.createElement('tr');
+    const badgeClass = al.severity === 'CRITICAL' ? 'badge-danger' : 'badge-warn';
     tr.innerHTML = `
-      <th scope="row"><span class="badge badge-danger">${al.severity}</span></th>
-      <td class="mono">${al.asset_code}: ${formatUnits(al.divergence)}</td>
-      <td><span class="badge ${al.action_taken === 'VAULT_PAUSED' ? 'badge-danger' : 'badge-warn'}">${al.action_taken}</span></td>
-      <td class="muted">${al.message}</td>
+      <th scope="row"><span class="badge ${badgeClass}">${escapeHtml(al.severity)}</span></th>
+      <td class="mono" data-label="Divergence">${escapeHtml(al.asset_code)}: ${escapeHtml(formatUnits(al.divergence))}</td>
+      <td data-label="Action"><span class="badge ${al.action_taken === 'VAULT_PAUSED' ? 'badge-danger' : 'badge-warn'}">${escapeHtml(al.action_taken)}</span></td>
+      <td class="muted" data-label="Details">${escapeHtml(al.message)}</td>
     `;
     tbody.appendChild(tr);
   }
@@ -219,7 +270,7 @@ async function refreshAll() {
     const [health, vault, bens, unassigned, alerts] = await Promise.all([
       api('GET', '/v1/health'),
       api('GET', '/v1/vault'),
-      api('GET', '/v1/beneficiaries'),
+      api('GET', '/v1/beneficiaries?limit=50&offset=0'),
       api('GET', '/v1/deposits/unassigned'),
       api('GET', '/v1/reconciliation/alerts'),
     ]);
@@ -239,7 +290,6 @@ async function refreshAll() {
 }
 
 function setupDialogFallbacks() {
-  // Progressive light-dismiss fallback when closedby="any" is unsupported (Safari)
   if (!('closedBy' in HTMLDialogElement.prototype)) {
     const outside = (e, dialog) => {
       const r = dialog.getBoundingClientRect();
@@ -273,7 +323,9 @@ function setupDialogFallbacks() {
 function wireEvents() {
   document.getElementById('btn-refresh').addEventListener('click', () => refreshAll());
 
-  document.getElementById('btn-ingest').addEventListener('click', async () => {
+  document.getElementById('btn-ingest').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
     try {
       const res = await api('POST', '/v1/ingestion/run', {});
       showBanner(
@@ -282,10 +334,14 @@ function wireEvents() {
       await refreshAll();
     } catch (err) {
       showBanner(`Ingestion error: ${err.message}`, 'error');
+    } finally {
+      btn.disabled = false;
     }
   });
 
-  document.getElementById('btn-reconcile').addEventListener('click', async () => {
+  document.getElementById('btn-reconcile').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
     try {
       const res = await api('POST', '/v1/reconciliation/run', {});
       const summary = res.results
@@ -296,10 +352,14 @@ function wireEvents() {
       await refreshAll();
     } catch (err) {
       showBanner(`Reconciliation error: ${err.message}`, 'error');
+    } finally {
+      btn.disabled = false;
     }
   });
 
-  document.getElementById('btn-pause-toggle').addEventListener('click', async () => {
+  document.getElementById('btn-pause-toggle').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
     try {
       if (state.vault?.isPaused) {
         const res = await api('POST', '/v1/vault/unpause', {});
@@ -311,6 +371,22 @@ function wireEvents() {
       await refreshAll();
     } catch (err) {
       showBanner(`Vault toggle error: ${err.message}`, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('btn-unpause-pq').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await api('POST', '/v1/vault/unpause-pq', {});
+      showBanner(`Vault recovered via ML-DSA-44 post-quantum signature (tx ${shortAddr(res.txHash)}).`);
+      await refreshAll();
+    } catch (err) {
+      showBanner(`PQ unpause error: ${err.message}`, 'error');
+    } finally {
+      btn.disabled = false;
     }
   });
 
@@ -321,7 +397,10 @@ function wireEvents() {
 
   document.getElementById('form-beneficiary').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.currentTarget);
+    const form = e.currentTarget;
+    const submitBtn = form.querySelector('button[type="submit"]');
+    submitBtn.disabled = true;
+    const fd = new FormData(form);
     try {
       const created = await api('POST', '/v1/beneficiaries', {
         externalRef: fd.get('externalRef'),
@@ -334,6 +413,8 @@ function wireEvents() {
       await refreshAll();
     } catch (err) {
       showBanner(`Create beneficiary failed: ${err.message}`, 'error');
+    } finally {
+      submitBtn.disabled = false;
     }
   });
 
@@ -345,27 +426,77 @@ function wireEvents() {
       return;
     }
 
+    const depBtn = e.target.closest?.('[data-deposit-w]');
+    if (depBtn) {
+      const wAddr = depBtn.getAttribute('data-deposit-w');
+      const name = depBtn.getAttribute('data-deposit-name');
+      const form = document.getElementById('form-deposit');
+      form.reset();
+      form.querySelector('[name="wAddress"]').value = wAddr;
+      document.getElementById('dep-subtitle').textContent = `Target: ${name} (${shortAddr(wAddr)})`;
+      const select = document.getElementById('dep-asset-select');
+      select.innerHTML = (state.vault?.assets ?? [])
+        .map((a) => `<option value="${escapeHtml(a.code)}">${escapeHtml(a.code)}</option>`)
+        .join('');
+      document.getElementById('dialog-deposit').showModal();
+      return;
+    }
+
     const wdBenId = e.target.closest?.('[data-withdraw-id]')?.getAttribute('data-withdraw-id');
     if (wdBenId) {
       const ben = state.beneficiaries.find((b) => b.beneficiaryId === wdBenId);
       const form = document.getElementById('form-withdraw');
       form.reset();
       form.querySelector('[name="beneficiaryId"]').value = wdBenId;
-      document.getElementById('wd-subtitle').textContent = `Beneficiary: ${ben.displayName} (muxedId ${ben.virtualAccount.muxedId})`;
+      form.querySelector('[name="idempotencyKey"]').value = `ui-wd-${crypto.randomUUID().slice(0, 8)}`;
+      document.getElementById('wd-subtitle').textContent =
+        `Beneficiary: ${ben.displayName} (muxedId ${ben.virtualAccount.muxedId})`;
       const select = document.getElementById('wd-asset-select');
       select.innerHTML = (state.vault?.assets ?? [])
-        .map((a) => `<option value="${a.code}">${a.code}</option>`)
+        .map((a) => `<option value="${escapeHtml(a.code)}">${escapeHtml(a.code)}</option>`)
         .join('');
       document.getElementById('dialog-withdraw').showModal();
     }
   });
 
-  document.getElementById('form-withdraw').addEventListener('submit', async (e) => {
+  document.getElementById('form-deposit').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.currentTarget);
+    const form = e.currentTarget;
+    const submitBtn = document.getElementById('btn-submit-deposit');
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Sending on Testnet…';
+    const fd = new FormData(form);
     try {
       const amount = humanToStroops(fd.get('amountHuman'), 7);
-      const key = `ui-wd-${Date.now()}`;
+      const res = await api('POST', '/v1/demo/deposit', {
+        wAddress: fd.get('wAddress'),
+        assetCode: fd.get('assetCode'),
+        amount,
+      });
+      document.getElementById('dialog-deposit').close();
+      showBanner(
+        `Live Testnet deposit CONFIRMED (${formatUnits(res.amount)} ${res.assetCode}, tx ${shortAddr(res.txHash)}) and auto-ingested!`,
+      );
+      await refreshAll();
+    } catch (err) {
+      showBanner(`Live deposit error: ${err.message}`, 'error');
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Send Real Testnet Tx';
+    }
+  });
+
+  document.getElementById('form-withdraw').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const submitBtn = document.getElementById('btn-submit-withdraw');
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Submitting…';
+    const fd = new FormData(form);
+    try {
+      const amount = humanToStroops(fd.get('amountHuman'), 7);
+      const key = String(fd.get('idempotencyKey') || '').trim();
+      const tier2PqApproved = fd.get('tier2PqApproved') === 'on';
       const res = await api(
         'POST',
         '/v1/withdrawals',
@@ -374,12 +505,15 @@ function wireEvents() {
           assetCode: fd.get('assetCode'),
           destinationAddress: fd.get('destinationAddress'),
           amount,
+          tier2PqApproved,
         },
         { 'Idempotency-Key': key },
       );
       document.getElementById('dialog-withdraw').close();
       if (res.status === 'CONFIRMED') {
-        showBanner(`Payout CONFIRMED on-chain (tx ${shortAddr(res.txHash)}).`);
+        showBanner(
+          `Payout CONFIRMED on-chain${tier2PqApproved ? ' (ML-DSA-44 Tier-2)' : ''} · tx ${shortAddr(res.txHash)} · key=${key}`,
+        );
       } else {
         showBanner(
           `Payout ${res.status}: ${res.failureCode ?? ''} ${res.failureMessage ?? ''}`,
@@ -389,6 +523,9 @@ function wireEvents() {
       await refreshAll();
     } catch (err) {
       showBanner(`Withdrawal error: ${err.message}`, 'error');
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Submit Payout';
     }
   });
 
@@ -402,14 +539,20 @@ function wireEvents() {
       `Amount: ${formatUnits(dep.amount)} ${dep.asset_code} · Reason: ${dep.reason}`;
     const select = document.getElementById('assign-beneficiary-select');
     select.innerHTML = state.beneficiaries
-      .map((b) => `<option value="${b.beneficiaryId}">${b.displayName} (${b.externalRef} · #${b.virtualAccount.muxedId})</option>`)
+      .map(
+        (b) =>
+          `<option value="${escapeHtml(b.beneficiaryId)}">${escapeHtml(b.displayName)} (${escapeHtml(b.externalRef)} · #${escapeHtml(b.virtualAccount.muxedId)})</option>`,
+      )
       .join('');
     document.getElementById('dialog-assign').showModal();
   });
 
   document.getElementById('form-assign').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.currentTarget);
+    const form = e.currentTarget;
+    const submitBtn = form.querySelector('button[type="submit"]');
+    submitBtn.disabled = true;
+    const fd = new FormData(form);
     try {
       await api('POST', `/v1/deposits/unassigned/${fd.get('unassignedId')}/assign`, {
         beneficiaryId: fd.get('beneficiaryId'),
@@ -419,6 +562,8 @@ function wireEvents() {
       await refreshAll();
     } catch (err) {
       showBanner(`Assign failed: ${err.message}`, 'error');
+    } finally {
+      submitBtn.disabled = false;
     }
   });
 }
@@ -426,4 +571,3 @@ function wireEvents() {
 setupDialogFallbacks();
 wireEvents();
 refreshAll();
-

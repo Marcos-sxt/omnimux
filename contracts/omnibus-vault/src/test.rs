@@ -320,6 +320,26 @@ fn post_quantum_unpause_recovers_paused_vault_and_blocks_replay() {
 }
 
 #[test]
+#[should_panic]
+fn mldsa44_signature_rejects_cross_network_replay() {
+    let f = setup();
+    f.client().pause(&f.guardian, &symbol_short!("RECON_DIV"));
+
+    let nonce = req_id(&f.env, 61);
+    let valid_until = 1_100u32;
+    let msg_on_net_a = f.env.as_contract(&f.vault_id, || {
+        build_pq_unpause_message(&f.env, &nonce, valid_until)
+    });
+    let sig = f.sign_pq(&msg_on_net_a);
+
+    // Switch network_id (e.g. Testnet -> Mainnet) and replay exact signature -> MUST panic!
+    f.env.ledger().with_mut(|li| {
+        li.network_id = [0x99u8; 32];
+    });
+    f.client().unpause_pq(&nonce, &valid_until, &sig);
+}
+
+#[test]
 fn cold_wallet_sweep_transfers_only_to_allowlisted_cold_wallet() {
     let f = setup();
     let id = req_id(&f.env, 70);

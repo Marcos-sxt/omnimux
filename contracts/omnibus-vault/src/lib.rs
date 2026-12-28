@@ -42,6 +42,7 @@ fn build_tier2_payout_message(
     valid_until_ledger: u32,
 ) -> Bytes {
     let mut msg = Bytes::from_slice(env, TAG_TIER2_PAYOUT);
+    msg.append(&Bytes::from_slice(env, &env.ledger().network_id().to_array()));
     msg.append(&env.current_contract_address().to_xdr(env));
     msg.append(&Bytes::from_slice(env, &request_id.to_array()));
     msg.append(&asset.to_xdr(env));
@@ -53,6 +54,7 @@ fn build_tier2_payout_message(
 
 fn build_pq_unpause_message(env: &Env, nonce: &BytesN<32>, valid_until_ledger: u32) -> Bytes {
     let mut msg = Bytes::from_slice(env, TAG_PQ_UNPAUSE);
+    msg.append(&Bytes::from_slice(env, &env.ledger().network_id().to_array()));
     msg.append(&env.current_contract_address().to_xdr(env));
     msg.append(&Bytes::from_slice(env, &nonce.to_array()));
     msg.append(&Bytes::from_slice(env, &valid_until_ledger.to_be_bytes()));

@@ -17,7 +17,12 @@ export interface IngestionRunStats {
   unassignedCount: number;
   duplicateSkippedCount: number;
   outflowRecordedCount: number;
+  regulatedEventsCount: number;
+  truncatedByPageCap: boolean;
 }
+
+const MAX_PAGES_PER_CYCLE = 25;
+const PAGE_LIMIT = 100;
 
 export class IngestionService {
   constructor(
@@ -32,19 +37,22 @@ export class IngestionService {
     vaultContractId: string;
     assetId: string;
     rawEvent: RawContractEventInput;
-  }): Promise<'CREDITED' | 'UNASSIGNED' | 'OUTFLOW' | 'DUPLICATE' | 'IGNORED'> {
+  }): Promise<'CREDITED' | 'UNASSIGNED' | 'OUTFLOW' | 'CLAWBACK' | 'BURN' | 'DUPLICATE' | 'IGNORED'> {
     const parsed = parseSacEvent(params.rawEvent, params.vaultContractId);
     if (!parsed || parsed.direction === 'IGNORED') {
       return 'IGNORED';
     }
 
     return this.db.withTransaction(async (client) => {
-      // Determine classification before insert (or update after)
-      let classification: 'CREDITED' | 'UNASSIGNED' | 'OUTFLOW' = 'OUTFLOW';
+      let classification: 'CREDITED' | 'UNASSIGNED' | 'OUTFLOW' | 'CLAWBACK' | 'BURN' = 'OUTFLOW';
       let beneficiaryId: string | null = null;
       let unassignedReason: UnassignedReason | null = null;
 
-      if (parsed.direction === 'INFLOW') {
+      if (parsed.direction === 'CLAWBACK') {
+        classification = 'CLAWBACK';
+      } else if (parsed.direction === 'BURN') {
+        classification = 'BURN';
+      } else if (parsed.direction === 'INFLOW') {
         if (parsed.nonUint64MuxedId) {
           classification = 'UNASSIGNED';
           unassignedReason = 'NON_UINT64_MUXED_ID';
@@ -75,7 +83,6 @@ export class IngestionService {
         }
       }
 
-      // Idempotent event persistence by rpc_event_id
       const evInsert = await client.query<{ id: string }>(
         `INSERT INTO chain_events (
            network, vault_id, asset_id, rpc_event_id, ledger_sequence, tx_hash,
@@ -171,6 +178,19 @@ export class IngestionService {
         return 'UNASSIGNED';
       }
 
+      if (classification === 'CLAWBACK' || classification === 'BURN') {
+        console.log(
+          formatJsonLog('WARN', 'regulated_asset_intervention_detected', {
+            classification,
+            txHash: parsed.txHash,
+            ledger: parsed.ledger,
+            amount: parsed.amount.toString(),
+            assetId: params.assetId,
+          }),
+        );
+        return classification;
+      }
+
       return 'OUTFLOW';
     });
   }
@@ -199,14 +219,20 @@ export class IngestionService {
     const sacToAssetId = new Map(assetsRes.rows.map((a) => [a.sac_contract_id, a.id]));
     const sacIds = assetsRes.rows.map((a) => a.sac_contract_id);
 
-    const cpRes = await this.db.query<{ last_processed_ledger: string }>(
-      `SELECT last_processed_ledger::text FROM ingestion_checkpoints WHERE vault_id = $1`,
+    const cpRes = await this.db.query<{
+      last_processed_ledger: string;
+      last_cursor: string | null;
+    }>(
+      `SELECT last_processed_ledger::text, last_cursor FROM ingestion_checkpoints WHERE vault_id = $1`,
       [vaultId],
     );
     const latestLedger = await this.rpc.getLatestLedger();
-    const startLedger =
-      overrideFromLedger ??
-      (cpRes.rows[0] ? Number(cpRes.rows[0].last_processed_ledger) + 1 : latestLedger);
+    const savedCheckpointLedger = cpRes.rows[0]
+      ? Number(cpRes.rows[0].last_processed_ledger)
+      : latestLedger - 1;
+    const savedCursor =
+      overrideFromLedger === undefined ? (cpRes.rows[0]?.last_cursor ?? undefined) : undefined;
+    const startLedger = overrideFromLedger ?? savedCheckpointLedger + 1;
 
     const stats: IngestionRunStats = {
       vaultId,
@@ -217,28 +243,35 @@ export class IngestionService {
       unassignedCount: 0,
       duplicateSkippedCount: 0,
       outflowRecordedCount: 0,
+      regulatedEventsCount: 0,
+      truncatedByPageCap: false,
     };
 
-    if (startLedger > latestLedger) {
+    if (!savedCursor && startLedger > latestLedger) {
       stats.endLedger = latestLedger;
       return stats;
     }
 
-    let cursor: string | undefined;
+    let cursor: string | undefined = savedCursor;
     let highestObservedLedger = latestLedger;
+    let lastEventLedger = savedCheckpointLedger;
+    let exhausted = false;
 
-    for (let page = 0; page < 25; page++) {
+    for (let page = 0; page < MAX_PAGES_PER_CYCLE; page++) {
       const resp = await this.rpc.getVaultSacEvents({
         sacContractIds: sacIds,
         vaultContractId: vault.contract_id,
         startLedger,
         cursor,
-        limit: 100,
+        limit: PAGE_LIMIT,
       });
       highestObservedLedger = resp.latestLedger;
       stats.eventsFetched += resp.events.length;
 
       for (const rawEv of resp.events) {
+        if (rawEv.ledger > lastEventLedger) {
+          lastEventLedger = rawEv.ledger;
+        }
         const assetId = sacToAssetId.get(rawEv.contractId);
         if (!assetId) continue;
 
@@ -254,16 +287,27 @@ export class IngestionService {
         else if (outcome === 'UNASSIGNED') stats.unassignedCount++;
         else if (outcome === 'DUPLICATE') stats.duplicateSkippedCount++;
         else if (outcome === 'OUTFLOW') stats.outflowRecordedCount++;
+        else if (outcome === 'CLAWBACK' || outcome === 'BURN') stats.regulatedEventsCount++;
       }
 
-      if (resp.events.length < 100 || !resp.cursor) {
+      cursor = resp.cursor;
+      if (resp.events.length < PAGE_LIMIT || !resp.cursor) {
+        exhausted = true;
         break;
       }
-      cursor = resp.cursor;
     }
 
-    // Advance checkpoint only after full coverage of highestObservedLedger is persisted
+    stats.truncatedByPageCap = !exhausted;
+
+    // CRITICAL INVARIANT: Never skip unconsumed events when page cap is hit!
+    // If exhausted, advance last_processed_ledger to highestObservedLedger and clear resume cursor.
+    // If truncated, preserve last_cursor and only advance safely up to (lastEventLedger - 1).
     if (overrideFromLedger === undefined) {
+      const nextCheckpointLedger = exhausted
+        ? highestObservedLedger
+        : Math.max(savedCheckpointLedger, lastEventLedger - 1);
+      const nextCursor = exhausted ? null : (cursor ?? null);
+
       await this.db.query(
         `INSERT INTO ingestion_checkpoints (vault_id, last_processed_ledger, last_cursor, updated_at)
          VALUES ($1, $2, $3, now())
@@ -271,11 +315,13 @@ export class IngestionService {
            SET last_processed_ledger = GREATEST(ingestion_checkpoints.last_processed_ledger, EXCLUDED.last_processed_ledger),
                last_cursor = EXCLUDED.last_cursor,
                updated_at = now()`,
-        [vaultId, highestObservedLedger, cursor ?? null],
+        [vaultId, nextCheckpointLedger, nextCursor],
       );
+      stats.endLedger = nextCheckpointLedger;
+    } else {
+      stats.endLedger = exhausted ? highestObservedLedger : lastEventLedger;
     }
 
-    stats.endLedger = highestObservedLedger;
     console.log(formatJsonLog('INFO', 'ingestion_cycle_complete', { ...stats }));
     return stats;
   }

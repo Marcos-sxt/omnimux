@@ -14,16 +14,31 @@ import {
   nativeToScVal,
   rpc,
   scValToNative,
-  type xdr,
+  xdr,
 } from '@stellar/stellar-sdk';
-import { Database, SorobanRpcClient, fundTestnetAccount, loadConfig } from '@omnibus/shared';
+import {
+  Database,
+  SorobanRpcClient,
+  fundTestnetAccount,
+  generatePqTreasuryKeypair,
+  loadConfig,
+} from '@omnibus/shared';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = resolve(__dirname, '..');
-loadDotenv({ path: resolve(ROOT_DIR, '.env') });
+loadDotenv({ path: resolve(ROOT_DIR, '.env'), override: true });
 
-const WASM_PATH = resolve(ROOT_DIR, 'target/wasm32v1-none/release/omnibus_vault.wasm');
+const BUILT_WASM_PATH = resolve(ROOT_DIR, 'target/wasm32v1-none/release/omnibus_vault.wasm');
+const PREBUILT_WASM_PATH = resolve(ROOT_DIR, 'contracts/omnibus-vault/artifacts/omnibus_vault.wasm');
 const ENV_PATH = resolve(ROOT_DIR, '.env');
+
+function resolveWasmPath(): string {
+  if (existsSync(BUILT_WASM_PATH)) return BUILT_WASM_PATH;
+  if (existsSync(PREBUILT_WASM_PATH)) return PREBUILT_WASM_PATH;
+  throw new Error(
+    `omnibus_vault.wasm not found at ${BUILT_WASM_PATH} or ${PREBUILT_WASM_PATH}. Run pnpm build:contract.`,
+  );
+}
 
 async function sleep(ms: number): Promise<void> {
   await new Promise((r) => setTimeout(r, ms));
@@ -37,7 +52,7 @@ async function submitOp(
 ): Promise<rpc.Api.GetSuccessfulTransactionResponse> {
   const account = await server.getAccount(signer.publicKey());
   const built = new TransactionBuilder(account, {
-    fee: '100000',
+    fee: '200000',
     networkPassphrase,
   })
     .addOperation(op)
@@ -93,9 +108,13 @@ async function main() {
   const tusdcIssuer = !fresh && config.tusdcIssuerSecret
     ? Keypair.fromSecret(config.tusdcIssuerSecret)
     : Keypair.random();
+  const coldWallet = Keypair.random();
+  const pqKeys = generatePqTreasuryKeypair(
+    !fresh && config.vaultPqSecretSeedHex ? config.vaultPqSecretSeedHex : undefined,
+  );
 
-  console.log('Ensuring Testnet accounts (admin, operator, guardian, tUSDC issuer) are funded via Friendbot...');
-  for (const kp of [admin, operator, guardian, tusdcIssuer]) {
+  console.log('Ensuring Testnet role accounts (admin, operator, guardian, cold wallet, tUSDC issuer) are funded via Friendbot...');
+  for (const kp of [admin, operator, guardian, coldWallet, tusdcIssuer]) {
     try {
       await rpcClient.server.getAccount(kp.publicKey());
     } catch {
@@ -103,14 +122,17 @@ async function main() {
     }
   }
 
-  console.log('Admin:        ', admin.publicKey());
-  console.log('Operator:     ', operator.publicKey());
-  console.log('Guardian:     ', guardian.publicKey());
-  console.log('tUSDC Issuer: ', tusdcIssuer.publicKey());
+  console.log('Admin:             ', admin.publicKey());
+  console.log('Operator:          ', operator.publicKey());
+  console.log('Guardian:          ', guardian.publicKey());
+  console.log('Cold Wallet:       ', coldWallet.publicKey());
+  console.log('tUSDC Issuer:      ', tusdcIssuer.publicKey());
+  console.log('ML-DSA-44 PubKey:  ', `${pqKeys.publicKeyHex.slice(0, 24)}... (${pqKeys.publicKey.length} bytes)`);
 
-  // 1. Deploy OmnibusVault WASM
-  const wasmBytes = readFileSync(WASM_PATH);
-  console.log(`Uploading omnibus_vault.wasm (${wasmBytes.length} bytes)...`);
+  // 1. Upload & Deploy OmnibusVault with atomic Protocol 30 __constructor
+  const wasmPath = resolveWasmPath();
+  const wasmBytes = readFileSync(wasmPath);
+  console.log(`Uploading omnibus_vault.wasm from ${wasmPath} (${wasmBytes.length} bytes)...`);
   const uploadTx = await submitOp(
     rpcClient.server,
     networkPassphrase,
@@ -119,7 +141,7 @@ async function main() {
   );
   const wasmHash = Buffer.from(scValToNative(uploadTx.returnValue!) as Uint8Array);
 
-  console.log('Deploying OmniMux OmnibusVault contract...');
+  console.log('Deploying OmniMux OmnibusVault via atomic Protocol 30 __constructor...');
   const deployTx = await submitOp(
     rpcClient.server,
     networkPassphrase,
@@ -128,29 +150,25 @@ async function main() {
       address: Address.fromString(admin.publicKey()),
       wasmHash,
       salt: randomBytes(32),
+      constructorArgs: [
+        Address.fromString(admin.publicKey()).toScVal(),
+        Address.fromString(operator.publicKey()).toScVal(),
+        Address.fromString(guardian.publicKey()).toScVal(),
+        nativeToScVal(200, { type: 'u32' }),
+        Address.fromString(coldWallet.publicKey()).toScVal(),
+        nativeToScVal(Buffer.from(pqKeys.publicKey), { type: 'bytes' }),
+      ],
     }),
   );
   const contractId = Address.fromScVal(deployTx.returnValue!).toString();
-  console.log('Deployed OmnibusVault contractId:', contractId);
+  console.log('Deployed & atomically initialized OmnibusVault:', contractId, 'tx:', deployTx.txHash);
 
   const vaultContract = new Contract(contractId);
-  const initTx = await submitOp(
-    rpcClient.server,
-    networkPassphrase,
-    admin,
-    vaultContract.call(
-      'initialize',
-      Address.fromString(admin.publicKey()).toScVal(),
-      Address.fromString(operator.publicKey()).toScVal(),
-      Address.fromString(guardian.publicKey()).toScVal(),
-      nativeToScVal(200, { type: 'u32' }),
-    ),
-  );
-  console.log('Initialized OmnibusVault tx:', initTx.txHash);
 
-  // 2. Configure Asset #1: Native XLM SAC (50 XLM/tx, 80 XLM/hour)
+  // 2. Configure Asset #1: Native XLM SAC (Hot 50 XLM/tx, Tier-2 ML-DSA 200 XLM/tx, Window 80 XLM/hr)
   const xlmSacContractId = config.sacContractId || Asset.native().contractId(networkPassphrase);
   const xlmMaxPerTx = 500_000_000n; // 50 XLM
+  const xlmMaxTier2 = 2_000_000_000n; // 200 XLM (requires ML-DSA-44 post-quantum dual-control)
   const xlmMaxPerWindow = 800_000_000n; // 80 XLM
   const windowSeconds = 3600n;
 
@@ -163,13 +181,14 @@ async function main() {
       Address.fromString(xlmSacContractId).toScVal(),
       nativeToScVal(true, { type: 'bool' }),
       nativeToScVal(xlmMaxPerTx, { type: 'i128' }),
+      nativeToScVal(xlmMaxTier2, { type: 'i128' }),
       nativeToScVal(xlmMaxPerWindow, { type: 'i128' }),
       nativeToScVal(windowSeconds, { type: 'u64' }),
     ),
   );
   console.log('Configured XLM SAC policy tx:', cfgXlmTx.txHash);
 
-  // 3. Deploy & Configure Asset #2: Real Testnet tUSDC SAC (500 tUSDC/tx, 1000 tUSDC/hour)
+  // 3. Deploy & Configure Asset #2: Real Testnet tUSDC SAC (Hot 500/tx, Tier-2 2000/tx, Window 1000/hr)
   const tusdcAsset = new Asset('tUSDC', tusdcIssuer.publicKey());
   const tusdcSacContractId = tusdcAsset.contractId(networkPassphrase);
   console.log('Wrapping classic tUSDC into Stellar Asset Contract (SAC)...');
@@ -182,12 +201,11 @@ async function main() {
     );
     console.log('Deployed tUSDC SAC:', tusdcSacContractId, 'tx:', wrapTx.txHash);
   } catch (err) {
-    // If SAC already exists for this issuer, continue cleanly
-    const msg = err instanceof Error ? err.message : String(err);
-    console.log('tUSDC SAC wrap note:', msg);
+    console.log('tUSDC SAC wrap note:', err instanceof Error ? err.message : String(err));
   }
 
   const tusdcMaxPerTx = 5_000_000_000n; // 500 tUSDC
+  const tusdcMaxTier2 = 20_000_000_000n; // 2000 tUSDC
   const tusdcMaxPerWindow = 10_000_000_000n; // 1000 tUSDC
   const cfgTusdcTx = await submitOp(
     rpcClient.server,
@@ -198,6 +216,7 @@ async function main() {
       Address.fromString(tusdcSacContractId).toScVal(),
       nativeToScVal(true, { type: 'bool' }),
       nativeToScVal(tusdcMaxPerTx, { type: 'i128' }),
+      nativeToScVal(tusdcMaxTier2, { type: 'i128' }),
       nativeToScVal(tusdcMaxPerWindow, { type: 'i128' }),
       nativeToScVal(windowSeconds, { type: 'u64' }),
     ),
@@ -208,7 +227,6 @@ async function main() {
   const onChainCfg = await rpcClient.getVaultConfig(contractId);
   console.log('On-chain get_config verified:', onChainCfg);
 
-  // Persist into .env
   upsertEnvKeys({
     VAULT_CONTRACT_ID: contractId,
     SAC_CONTRACT_ID: xlmSacContractId,
@@ -216,21 +234,25 @@ async function main() {
     VAULT_ADMIN_SECRET: admin.secret(),
     VAULT_OPERATOR_SECRET: operator.secret(),
     VAULT_GUARDIAN_SECRET: guardian.secret(),
+    VAULT_COLD_WALLET_ADDRESS: coldWallet.publicKey(),
+    VAULT_PQ_SECRET_SEED_HEX: pqKeys.seedHex,
     TUSDC_ISSUER_SECRET: tusdcIssuer.secret(),
   });
-  console.log('Updated .env with deployed multi-asset vault configuration.');
+  console.log('Updated .env with deployed Protocol 30 multi-asset + ML-DSA-44 vault configuration.');
 
-  // Seed PostgreSQL vault, both assets, and initial checkpoint
   const db = new Database(config.databaseUrl);
   try {
     const vRes = await db.query<{ id: string }>(
       `INSERT INTO vaults (
-         network, name, contract_id, admin_address, operator_address, guardian_address, next_muxed_id, is_paused
-       ) VALUES ($1, $2, $3, $4, $5, $6, 1001, FALSE)
+         network, name, contract_id, admin_address, operator_address, guardian_address,
+         cold_wallet_address, pq_treasury_pubkey_hex, next_muxed_id, is_paused
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1001, FALSE)
        ON CONFLICT (contract_id) DO UPDATE
          SET admin_address = EXCLUDED.admin_address,
              operator_address = EXCLUDED.operator_address,
              guardian_address = EXCLUDED.guardian_address,
+             cold_wallet_address = EXCLUDED.cold_wallet_address,
+             pq_treasury_pubkey_hex = EXCLUDED.pq_treasury_pubkey_hex,
              is_paused = FALSE
        RETURNING id`,
       [
@@ -240,6 +262,8 @@ async function main() {
         admin.publicKey(),
         operator.publicKey(),
         guardian.publicKey(),
+        coldWallet.publicKey(),
+        pqKeys.publicKeyHex,
       ],
     );
     const vaultId = vRes.rows[0].id;
@@ -249,21 +273,25 @@ async function main() {
         code: 'XLM',
         sac: xlmSacContractId,
         maxTx: xlmMaxPerTx,
+        maxT2: xlmMaxTier2,
         maxWin: xlmMaxPerWindow,
       },
       {
         code: 'tUSDC',
         sac: tusdcSacContractId,
         maxTx: tusdcMaxPerTx,
+        maxT2: tusdcMaxTier2,
         maxWin: tusdcMaxPerWindow,
       },
     ]) {
       await db.query(
         `INSERT INTO assets (
-           vault_id, code, sac_contract_id, decimals, max_payout_per_tx, max_payout_per_window, window_seconds, enabled
-         ) VALUES ($1, $2, $3, 7, $4, $5, $6, TRUE)
+           vault_id, code, sac_contract_id, decimals, max_payout_per_tx,
+           max_tier2_payout_per_tx, max_payout_per_window, window_seconds, enabled
+         ) VALUES ($1, $2, $3, 7, $4, $5, $6, $7, TRUE)
          ON CONFLICT (vault_id, sac_contract_id) DO UPDATE
            SET max_payout_per_tx = EXCLUDED.max_payout_per_tx,
+               max_tier2_payout_per_tx = EXCLUDED.max_tier2_payout_per_tx,
                max_payout_per_window = EXCLUDED.max_payout_per_window,
                window_seconds = EXCLUDED.window_seconds,
                enabled = TRUE`,
@@ -272,6 +300,7 @@ async function main() {
           a.code,
           a.sac,
           a.maxTx.toString(),
+          a.maxT2.toString(),
           a.maxWin.toString(),
           windowSeconds.toString(),
         ],
@@ -286,7 +315,7 @@ async function main() {
       [vaultId, cfgTusdcTx.ledger],
     );
 
-    console.log('✅ Multi-asset OmniMux vault seeded in PostgreSQL with id:', vaultId);
+    console.log('✅ Protocol 30 OmniMux vault seeded in PostgreSQL with id:', vaultId);
   } finally {
     await db.close();
   }

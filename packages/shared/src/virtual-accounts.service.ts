@@ -32,25 +32,20 @@ export class VirtualAccountsService {
     }
 
     return this.db.withTransaction(async (client) => {
-      // Lock vault row to allocate muxed_id sequentially without collision or reuse
+      // Lock-free PostgreSQL sequence allocation (avoids global row lock on vaults table!)
       const vaultRes = await client.query<{
         id: string;
         contract_id: string;
-        next_muxed_id: string;
-      }>(
-        `SELECT id, contract_id, next_muxed_id::text
-         FROM vaults
-         WHERE id = $1
-         FOR UPDATE`,
-        [vaultId],
-      );
+      }>(`SELECT id, contract_id FROM vaults WHERE id = $1`, [vaultId]);
       const vault = vaultRes.rows[0];
       if (!vault) {
         throw new Error(`Vault not found: ${vaultId}`);
       }
 
-      const allocatedId = BigInt(vault.next_muxed_id);
-      const nextId = allocatedId + 1n;
+      const seqRes = await client.query<{ id: string }>(
+        `SELECT nextval('virtual_accounts_muxed_id_seq')::text AS id`,
+      );
+      const allocatedId = BigInt(seqRes.rows[0].id);
       const wAddress = encodeMuxedContractAddress(vault.contract_id, allocatedId);
 
       const benRes = await client.query<{
@@ -76,11 +71,6 @@ export class VirtualAccountsService {
          VALUES ($1, $2, $3, $4, 'ACTIVE')
          RETURNING id, muxed_id::text, w_address, status`,
         [vaultId, beneficiary.id, allocatedId.toString(), wAddress],
-      );
-
-      await client.query(
-        `UPDATE vaults SET next_muxed_id = $1 WHERE id = $2`,
-        [nextId.toString(), vaultId],
       );
 
       // Ensure zero-balance ledger accounts for all configured vault assets
@@ -134,7 +124,19 @@ export class VirtualAccountsService {
     }
   }
 
-  async listBeneficiariesWithBalances(vaultId: string) {
+  async listBeneficiariesWithBalances(
+    vaultId: string,
+    pagination: { limit?: number; offset?: number } = {},
+  ) {
+    const limit = Math.min(Math.max(Number(pagination.limit ?? 50), 1), 200);
+    const offset = Math.max(Number(pagination.offset ?? 0), 0);
+
+    const countRes = await this.db.query<{ total: string }>(
+      `SELECT COUNT(*)::text AS total FROM beneficiaries WHERE vault_id = $1`,
+      [vaultId],
+    );
+    const total = Number(countRes.rows[0]?.total ?? '0');
+
     const res = await this.db.query<{
       beneficiary_id: string;
       external_ref: string;
@@ -147,35 +149,42 @@ export class VirtualAccountsService {
       available_balance: string | null;
       reserved_balance: string | null;
     }>(
-      `SELECT
-         b.id AS beneficiary_id,
-         b.external_ref,
-         b.display_name,
-         b.status,
-         va.muxed_id::text AS muxed_id,
-         va.w_address,
-         va.status AS va_status,
+      `WITH paged_bens AS (
+         SELECT b.id, b.vault_id, b.external_ref, b.display_name, b.status,
+                va.muxed_id, va.w_address, va.status AS va_status
+         FROM beneficiaries b
+         JOIN virtual_accounts va ON va.beneficiary_id = b.id
+         WHERE b.vault_id = $1
+         ORDER BY va.muxed_id ASC
+         LIMIT $2 OFFSET $3
+       )
+       SELECT
+         pb.id AS beneficiary_id,
+         pb.external_ref,
+         pb.display_name,
+         pb.status,
+         pb.muxed_id::text AS muxed_id,
+         pb.w_address,
+         pb.va_status,
          a.code AS asset_code,
          COALESCE(la_avail.balance, 0)::text AS available_balance,
          COALESCE(la_res.balance, 0)::text AS reserved_balance
-       FROM beneficiaries b
-       JOIN virtual_accounts va ON va.beneficiary_id = b.id
-       LEFT JOIN assets a ON a.vault_id = b.vault_id
+       FROM paged_bens pb
+       LEFT JOIN assets a ON a.vault_id = pb.vault_id
        LEFT JOIN ledger_accounts la_avail
-         ON la_avail.vault_id = b.vault_id
+         ON la_avail.vault_id = pb.vault_id
         AND la_avail.asset_id = a.id
-        AND la_avail.beneficiary_id = b.id
+        AND la_avail.beneficiary_id = pb.id
         AND la_avail.account_type = 'BENEFICIARY_AVAILABLE'
        LEFT JOIN ledger_accounts la_res
-         ON la_res.vault_id = b.vault_id
+         ON la_res.vault_id = pb.vault_id
         AND la_res.asset_id = a.id
-        AND la_res.beneficiary_id = b.id
+        AND la_res.beneficiary_id = pb.id
         AND la_res.account_type = 'BENEFICIARY_RESERVED'
-       WHERE b.vault_id = $1
-       ORDER BY va.muxed_id ASC`,
-      [vaultId],
+       ORDER BY pb.muxed_id ASC`,
+      [vaultId, limit, offset],
     );
-    return res.rows;
+
+    return { rows: res.rows, total, limit, offset };
   }
 }
-

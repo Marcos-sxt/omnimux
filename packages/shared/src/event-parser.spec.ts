@@ -2,7 +2,15 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { parseSacEvent } from './event-parser.js';
+import {
+  buildPqUnpauseMessage,
+  buildTier2PayoutMessage,
+  generatePqTreasuryKeypair,
+  parseSacEvent,
+  signPqUnpause,
+  signTier2PayoutPq,
+  verifyPqSignature,
+} from './index.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SPIKE_FIXTURE_PATH = resolve(
@@ -23,7 +31,7 @@ interface SpikeFixture {
   }>;
 }
 
-describe('CAP-67 / CAP-84 SAC Event Parser (Real Testnet Protocol 30 Fixtures)', () => {
+describe('CAP-67 / CAP-84 SAC Event Parser & ML-DSA-44 Post-Quantum Codec', () => {
   it('parses real Testnet muxed deposits (1001, 1002) and direct deposit (no muxed_id)', () => {
     const fixture = JSON.parse(readFileSync(SPIKE_FIXTURE_PATH, 'utf8')) as SpikeFixture;
     expect(fixture.events).toHaveLength(3);
@@ -78,7 +86,7 @@ describe('CAP-67 / CAP-84 SAC Event Parser (Real Testnet Protocol 30 Fixtures)',
     });
   });
 
-  it('classifies outflows and unrelated transfers accurately', () => {
+  it('classifies outflows, regulated clawback/burn events, and unrelated transfers accurately', () => {
     const outflow = parseSacEvent(
       {
         id: 'ev-out',
@@ -93,10 +101,46 @@ describe('CAP-67 / CAP-84 SAC Event Parser (Real Testnet Protocol 30 Fixtures)',
     );
     expect(outflow?.direction).toBe('OUTFLOW');
 
+    const clawback = parseSacEvent(
+      {
+        id: 'ev-clawback',
+        ledger: 125,
+        txHash: 'cb1',
+        contractId: 'CSAC',
+        topicsDecoded: ['clawback', 'GADMIN', 'CVAULT', 'RWA:GADMIN'],
+        valueSwitch: 'scvI128',
+        valueDecoded: 500n,
+      },
+      'CVAULT',
+    );
+    expect(clawback).toMatchObject({
+      eventType: 'clawback',
+      direction: 'CLAWBACK',
+      amount: 500n,
+    });
+
+    const burn = parseSacEvent(
+      {
+        id: 'ev-burn',
+        ledger: 126,
+        txHash: 'bn1',
+        contractId: 'CSAC',
+        topicsDecoded: ['burn', 'CVAULT', 'RWA:GADMIN'],
+        valueSwitch: 'scvI128',
+        valueDecoded: 250n,
+      },
+      'CVAULT',
+    );
+    expect(burn).toMatchObject({
+      eventType: 'burn',
+      direction: 'BURN',
+      amount: 250n,
+    });
+
     const ignored = parseSacEvent(
       {
         id: 'ev-other',
-        ledger: 125,
+        ledger: 127,
         txHash: 'ghi',
         contractId: 'CSAC',
         topicsDecoded: ['transfer', 'GOTHER1', 'GOTHER2', 'native'],
@@ -107,5 +151,34 @@ describe('CAP-67 / CAP-84 SAC Event Parser (Real Testnet Protocol 30 Fixtures)',
     );
     expect(ignored?.direction).toBe('IGNORED');
   });
-});
 
+  it('signs and verifies FIPS 204 ML-DSA-44 Tier-2 payout and PQ unpause messages', () => {
+    const kp = generatePqTreasuryKeypair('07'.repeat(32));
+    expect(kp.publicKey.length).toBe(1312);
+
+    const payoutParams = {
+      vaultContractId: 'CDNWA2Y6DGIPOO2A4NVNRBBKF3RDAQK3ZCDWB66UHY2L7U2TE6C7NRUW',
+      requestIdHex: 'aa'.repeat(32),
+      sacContractId: 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC',
+      destinationAddress: 'GBJALOMYXIN2JJLJW42UKIHZIKPE7F4KH2M2XP6KUHCUY56F7XQVIO4Y',
+      amount: 750_000_000n,
+      validUntilLedger: 6500000,
+    };
+    const sig = signTier2PayoutPq({ ...payoutParams, pqSeedHex: kp.seedHex });
+    expect(sig.length).toBe(2420);
+
+    const msg = buildTier2PayoutMessage(payoutParams);
+    expect(verifyPqSignature(sig, msg, kp.publicKey)).toBe(true);
+    // Tampered amount must fail verification
+    const tamperedMsg = buildTier2PayoutMessage({ ...payoutParams, amount: 750_000_001n });
+    expect(verifyPqSignature(sig, tamperedMsg, kp.publicKey)).toBe(false);
+
+    const unpauseParams = {
+      vaultContractId: payoutParams.vaultContractId,
+      nonceHex: 'bb'.repeat(32),
+      validUntilLedger: 6500000,
+    };
+    const uSig = signPqUnpause({ ...unpauseParams, pqSeedHex: kp.seedHex });
+    expect(verifyPqSignature(uSig, buildPqUnpauseMessage(unpauseParams), kp.publicKey)).toBe(true);
+  });
+});

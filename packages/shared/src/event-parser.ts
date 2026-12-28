@@ -18,8 +18,8 @@ export interface ParsedSacEvent {
   ledger: number;
   txHash: string;
   sacContractId: string;
-  eventType: 'transfer' | 'mint';
-  direction: 'INFLOW' | 'OUTFLOW' | 'IGNORED';
+  eventType: 'transfer' | 'mint' | 'clawback' | 'burn';
+  direction: 'INFLOW' | 'OUTFLOW' | 'CLAWBACK' | 'BURN' | 'IGNORED';
   fromAddress: string | null;
   toAddress: string;
   amount: bigint;
@@ -56,12 +56,18 @@ export function parseSacEvent(
   }
 
   const eventName = topics[0];
-  if (eventName !== 'transfer' && eventName !== 'mint') {
+  if (
+    eventName !== 'transfer' &&
+    eventName !== 'mint' &&
+    eventName !== 'clawback' &&
+    eventName !== 'burn'
+  ) {
     return null;
   }
 
   let fromAddress: string | null = null;
   let toAddress: string;
+  let direction: 'INFLOW' | 'OUTFLOW' | 'CLAWBACK' | 'BURN' | 'IGNORED' = 'IGNORED';
 
   if (eventName === 'transfer') {
     if (topics.length < 3 || typeof topics[1] !== 'string' || typeof topics[2] !== 'string') {
@@ -69,9 +75,17 @@ export function parseSacEvent(
     }
     fromAddress = topics[1];
     toAddress = topics[2];
-  } else {
-    // mint: ["mint", to, ...] or ["mint", admin, to, ...]
-    if (topics.length >= 3 && typeof topics[2] === 'string' && (topics[2].startsWith('C') || topics[2].startsWith('G'))) {
+    if (toAddress === vaultContractId && fromAddress !== vaultContractId) {
+      direction = 'INFLOW';
+    } else if (fromAddress === vaultContractId && toAddress !== vaultContractId) {
+      direction = 'OUTFLOW';
+    }
+  } else if (eventName === 'mint') {
+    if (
+      topics.length >= 3 &&
+      typeof topics[2] === 'string' &&
+      (topics[2].startsWith('C') || topics[2].startsWith('G'))
+    ) {
       fromAddress = typeof topics[1] === 'string' ? topics[1] : null;
       toAddress = topics[2];
     } else if (topics.length >= 2 && typeof topics[1] === 'string') {
@@ -79,13 +93,32 @@ export function parseSacEvent(
     } else {
       return null;
     }
-  }
-
-  let direction: 'INFLOW' | 'OUTFLOW' | 'IGNORED' = 'IGNORED';
-  if (toAddress === vaultContractId && fromAddress !== vaultContractId) {
-    direction = 'INFLOW';
-  } else if (fromAddress === vaultContractId && toAddress !== vaultContractId) {
-    direction = 'OUTFLOW';
+    if (toAddress === vaultContractId) {
+      direction = 'INFLOW';
+    }
+  } else if (eventName === 'clawback') {
+    // CAP-67 SAC clawback: ["clawback", admin, from, asset_str] OR ["clawback", from, asset_str]
+    let targetFrom: string | null = null;
+    if (topics.length >= 3 && typeof topics[2] === 'string' && topics[2] === vaultContractId) {
+      targetFrom = topics[2];
+    } else if (topics.length >= 2 && typeof topics[1] === 'string' && topics[1] === vaultContractId) {
+      targetFrom = topics[1];
+    }
+    fromAddress = targetFrom;
+    toAddress = typeof topics[1] === 'string' ? topics[1] : 'ISSUER';
+    if (targetFrom === vaultContractId) {
+      direction = 'CLAWBACK';
+    }
+  } else {
+    // CAP-67 SAC burn: ["burn", from, asset_str]
+    if (topics.length < 2 || typeof topics[1] !== 'string') {
+      return null;
+    }
+    fromAddress = topics[1];
+    toAddress = 'BURN';
+    if (fromAddress === vaultContractId) {
+      direction = 'BURN';
+    }
   }
 
   let amount: bigint;
@@ -110,7 +143,6 @@ export function parseSacEvent(
           nonUint64MuxedId = true;
         }
       } else {
-        // Classic memo (e.g., MEMO_TEXT / MEMO_HASH) mapped by CAP-67
         nonUint64MuxedId = true;
       }
     }
@@ -132,4 +164,3 @@ export function parseSacEvent(
     nonUint64MuxedId,
   };
 }
-

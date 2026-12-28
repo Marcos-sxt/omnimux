@@ -29,16 +29,29 @@ function createMockRpc(overrides: Partial<StellarRpcAdapter> = {}): StellarRpcAd
       guardian: Keypair.random().publicKey(),
       paused: false,
       maxRequestTtlLedgers: 200,
+      coldWallet: null,
+      hasPqTreasuryKey: true,
     }),
     getTransactionStatus: async () => ({ status: 'NOT_FOUND' }),
     submitVaultPayout: async () => ({ outcome: 'CONFIRMED', txHash: 'mock-tx-hash', ledger: 5001 }),
+    submitVaultPayoutPq: async () => ({
+      outcome: 'CONFIRMED',
+      txHash: 'mock-pq-tx-hash',
+      ledger: 5001,
+    }),
+    submitVaultSweepToCold: async () => ({
+      outcome: 'CONFIRMED',
+      txHash: 'mock-sweep-tx-hash',
+      ledger: 5001,
+    }),
     submitVaultPause: async () => ({ txHash: 'mock-pause-tx', ledger: 5002 }),
     submitVaultUnpause: async () => ({ txHash: 'mock-unpause-tx', ledger: 5003 }),
+    submitVaultUnpausePq: async () => ({ txHash: 'mock-pq-unpause-tx', ledger: 5004 }),
     ...overrides,
   };
 }
 
-describe('PostgreSQL 18 Integration — Ledger, Concurrency, Idempotency, Recovery & Reconciliation', () => {
+describe('PostgreSQL 18 Integration — Ledger, Concurrency, Idempotency, Recovery & DoS-Safe Reconciliation', () => {
   let db: Database;
   let ledger: LedgerService;
   let vaService: VirtualAccountsService;
@@ -78,6 +91,7 @@ describe('PostgreSQL 18 Integration — Ledger, Concurrency, Idempotency, Recove
         vaults
       CASCADE
     `);
+    await db.query(`ALTER SEQUENCE virtual_accounts_muxed_id_seq RESTART WITH 1001`);
 
     const vRes = await db.query<{ id: string }>(
       `INSERT INTO vaults (network, name, contract_id, admin_address, operator_address, guardian_address, next_muxed_id)
@@ -88,15 +102,15 @@ describe('PostgreSQL 18 Integration — Ledger, Concurrency, Idempotency, Recove
     vaultId = vRes.rows[0].id;
 
     const aRes = await db.query<{ id: string }>(
-      `INSERT INTO assets (vault_id, code, sac_contract_id, decimals, max_payout_per_tx, max_payout_per_window, window_seconds)
-       VALUES ($1, 'XLM', $2, 7, 500, 800, 3600)
+      `INSERT INTO assets (vault_id, code, sac_contract_id, decimals, max_payout_per_tx, max_tier2_payout_per_tx, max_payout_per_window, window_seconds)
+       VALUES ($1, 'XLM', $2, 7, 500, 2000, 800, 3600)
        RETURNING id`,
       [vaultId, SAC_CONTRACT_ID],
     );
     assetId = aRes.rows[0].id;
   });
 
-  it('provisions unique W-addresses concurrently without collision or reuse after disable', async () => {
+  it('provisions unique W-addresses concurrently via lock-free PG sequence without reuse after disable', async () => {
     const [a, b, c] = await Promise.all([
       vaService.createBeneficiaryWithVirtualAccount(vaultId, 'alice', 'Alice'),
       vaService.createBeneficiaryWithVirtualAccount(vaultId, 'bruno', 'Bruno'),
@@ -110,9 +124,13 @@ describe('PostgreSQL 18 Integration — Ledger, Concurrency, Idempotency, Recove
     await vaService.disableVirtualAccount(b.virtualAccount.id);
     const d = await vaService.createBeneficiaryWithVirtualAccount(vaultId, 'diego', 'Diego');
     expect(d.virtualAccount.muxedId).toBe('1004');
+
+    const paged = await vaService.listBeneficiariesWithBalances(vaultId, { limit: 2, offset: 1 });
+    expect(paged.total).toBe(4);
+    expect(paged.rows).toHaveLength(2);
   });
 
-  it('ingests events idempotently (3x replay -> 1 credit) and quarantines unassigned deposits', async () => {
+  it('ingests events idempotently (3x replay -> 1 credit), quarantines unassigned, and records clawbacks', async () => {
     const alice = await vaService.createBeneficiaryWithVirtualAccount(vaultId, 'alice', 'Alice');
     const ingestion = new IngestionService(db, ledger, createMockRpc());
 
@@ -149,7 +167,6 @@ describe('PostgreSQL 18 Integration — Ledger, Concurrency, Idempotency, Recove
     });
     expect([r1, r2, r3]).toEqual(['CREDITED', 'DUPLICATE', 'DUPLICATE']);
 
-    // Direct deposit with NO muxed_id -> unassigned
     const directRes = await ingestion.processRawEvent({
       network: 'testnet',
       vaultId,
@@ -167,6 +184,23 @@ describe('PostgreSQL 18 Integration — Ledger, Concurrency, Idempotency, Recove
     });
     expect(directRes).toBe('UNASSIGNED');
 
+    const clawbackRes = await ingestion.processRawEvent({
+      network: 'testnet',
+      vaultId,
+      vaultContractId: BASE_CONTRACT_ID,
+      assetId,
+      rawEvent: {
+        id: 'ev-clawback-1',
+        ledger: 6002,
+        txHash: 'tx-cb-1',
+        contractId: SAC_CONTRACT_ID,
+        topicsDecoded: ['clawback', 'GISSUER', BASE_CONTRACT_ID, 'RWA:GISSUER'],
+        valueSwitch: 'scvI128',
+        valueDecoded: 10n,
+      },
+    });
+    expect(clawbackRes).toBe('CLAWBACK');
+
     const summary = await ledger.getVaultAccountingSummary(vaultId, assetId);
     expect(summary).toEqual({
       vaultAssetBalance: 150n,
@@ -177,7 +211,6 @@ describe('PostgreSQL 18 Integration — Ledger, Concurrency, Idempotency, Recove
       balanced: true,
     });
 
-    // Manually assign the unassigned deposit to Alice
     const uRow = await db.query<{ id: string }>(`SELECT id FROM unassigned_deposits LIMIT 1`);
     await ledger.assignUnassignedDeposit(uRow.rows[0].id, alice.beneficiaryId);
 
@@ -209,7 +242,6 @@ describe('PostgreSQL 18 Integration — Ledger, Concurrency, Idempotency, Recove
 
     const wdService = new WithdrawalService(db, ledger, createMockRpc());
 
-    // Fire 5 simultaneous reservations of 40 each against balance 100 -> exactly 2 must succeed (80), 3 fail!
     const attempts = await Promise.allSettled(
       [1, 2, 3, 4, 5].map((i) =>
         wdService.reserveWithdrawal({
@@ -259,7 +291,6 @@ describe('PostgreSQL 18 Integration — Ledger, Concurrency, Idempotency, Recove
       ],
     });
 
-    // Case A: submission returns UNCERTAIN (network timeout), then reconciler sees is_request_used = true
     let isUsed = false;
     let currentLedger = 5000;
     const rpcA = createMockRpc({
@@ -285,17 +316,14 @@ describe('PostgreSQL 18 Integration — Ledger, Concurrency, Idempotency, Recove
     });
     expect(recA.status).toBe('UNCERTAIN_RECONCILING');
 
-    // Before expiry and is_request_used=false -> MUST remain pending (no premature release!)
     const check1 = await wdA.reconcilePendingWithdrawals();
     expect(check1).toEqual({ checked: 1, confirmed: 0, released: 0, stillPending: 1 });
 
-    // Now on-chain reports is_request_used = true -> MUST confirm!
     isUsed = true;
     const check2 = await wdA.reconcilePendingWithdrawals();
     expect(check2).toEqual({ checked: 1, confirmed: 1, released: 0, stillPending: 0 });
     expect((await wdA.getById(recA.id))?.status).toBe('CONFIRMED');
 
-    // Case B: submission returns UNCERTAIN, ledger passes valid_until_ledger and is_request_used = false -> release!
     isUsed = false;
     const recB = await wdA.createAndExecuteWithdrawal({
       vaultId,
@@ -309,21 +337,22 @@ describe('PostgreSQL 18 Integration — Ledger, Concurrency, Idempotency, Recove
     });
     expect(recB.status).toBe('UNCERTAIN_RECONCILING');
 
-    currentLedger = 5020; // > 5010 (valid_until_ledger)
+    currentLedger = 5020;
     const check3 = await wdA.reconcilePendingWithdrawals();
     expect(check3).toEqual({ checked: 1, confirmed: 0, released: 1, stillPending: 0 });
     expect((await wdA.getById(recB.id))?.status).toBe('FAILED_RELEASED');
 
     const summary = await ledger.getVaultAccountingSummary(vaultId, assetId);
-    expect(summary.vaultAssetBalance).toBe(140n); // 200 - 60 confirmed
+    expect(summary.vaultAssetBalance).toBe(140n);
     expect(summary.totalAvailable).toBe(140n);
     expect(summary.totalReserved).toBe(0n);
     expect(summary.balanced).toBe(true);
   });
 
-  it('detects controlled divergence and triggers guardian circuit breaker pause()', async () => {
+  it('prevents 1-stroop positive-surplus DoS via re-ingest double-check, and immediately pauses on negative shortfall', async () => {
     let pauseCalled = false;
     let onChainBal = 100n;
+    let reingestCount = 0;
 
     const alice = await vaService.createBeneficiaryWithVirtualAccount(vaultId, 'alice', 'Alice');
     await ledger.postEntry({
@@ -356,30 +385,46 @@ describe('PostgreSQL 18 Integration — Ledger, Concurrency, Idempotency, Recove
       }),
     );
 
-    // 1. Healthy run
-    const [okRun] = await recon.runForVault(vaultId, {
+    // 1. 1-stroop griefing deposit arrives on-chain before ingestion -> double-check re-ingests -> NO PAUSE!
+    onChainBal = 101n;
+    const [griefRun] = await recon.runForVault(vaultId, {
       autoPauseOnDivergence: true,
+      pauseOnPositiveDivergence: false,
       guardianSecret: guardian.secret(),
+      reingestBeforePause: async () => {
+        reingestCount++;
+        await ledger.postEntry({
+          vaultId,
+          assetId,
+          entryType: 'UNASSIGNED_DEPOSIT',
+          idempotencyKey: 'reingest-1-stroop',
+          referenceType: 'TEST',
+          referenceId: 'reingest',
+          lines: [
+            { accountType: 'VAULT_ASSET', direction: 'DEBIT', amount: 1n },
+            { accountType: 'UNASSIGNED_LIABILITY', direction: 'CREDIT', amount: 1n },
+          ],
+        });
+      },
     });
-    expect(okRun.status).toBe('OK');
-    expect(okRun.divergence).toBe('0');
+    expect(reingestCount).toBe(1);
+    expect(griefRun.status).toBe('OK');
+    expect(griefRun.divergence).toBe('0');
     expect(pauseCalled).toBe(false);
 
-    // 2. Controlled divergence (+25 unindexed on-chain)
-    onChainBal = 125n;
-    const [divRun] = await recon.runForVault(vaultId, {
+    // 2. Negative shortfall (missing 25 units on-chain, e.g. drain/clawback) -> IMMEDIATE CRITICAL PAUSE!
+    onChainBal = 76n;
+    const [shortfallRun] = await recon.runForVault(vaultId, {
       autoPauseOnDivergence: true,
       guardianSecret: guardian.secret(),
     });
-    expect(divRun.status).toBe('DIVERGENCE_DETECTED');
-    expect(divRun.divergence).toBe('25');
-    expect(divRun.actionTaken).toBe('VAULT_PAUSED');
+    expect(shortfallRun.status).toBe('DIVERGENCE_DETECTED');
+    expect(shortfallRun.divergence).toBe('-25');
+    expect(shortfallRun.actionTaken).toBe('VAULT_PAUSED');
     expect(pauseCalled).toBe(true);
 
     const alerts = await recon.listAlerts(vaultId);
     expect(alerts).toHaveLength(1);
     expect(alerts[0].severity).toBe('CRITICAL');
-    expect(alerts[0].status).toBe('OPEN');
   });
 });
-

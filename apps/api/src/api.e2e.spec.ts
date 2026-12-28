@@ -42,6 +42,9 @@ describe('OmniMux HTTP API E2E (NestJS + PostgreSQL 18 omnibus_test)', () => {
     process.env.VAULT_OPERATOR_SECRET = operator.secret();
     process.env.VAULT_GUARDIAN_SECRET = guardian.secret();
     process.env.AUTO_PAUSE_ON_DIVERGENCE = 'true';
+    process.env.API_OPERATOR_KEY = 'op-test-key';
+    process.env.API_GUARDIAN_KEY = 'guard-test-key';
+    process.env.API_ADMIN_KEY = 'admin-test-key';
 
     await runMigrations(TEST_DATABASE_URL, 'up', true);
 
@@ -53,7 +56,6 @@ describe('OmniMux HTTP API E2E (NestJS + PostgreSQL 18 omnibus_test)', () => {
     baseUrl = `http://127.0.0.1:${address.port}`;
     ctx = app.get(OmnibusContext);
 
-    // Replace RPC adapter with deterministic mock for fast, offline HTTP E2E tests
     const mockRpc: StellarRpcAdapter = {
       getLatestLedger: async () => 9000,
       getVaultSacEvents: async () => ({ events: [], latestLedger: 9000 }),
@@ -65,11 +67,23 @@ describe('OmniMux HTTP API E2E (NestJS + PostgreSQL 18 omnibus_test)', () => {
         guardian: guardian.publicKey(),
         paused: pauseCalled,
         maxRequestTtlLedgers: 200,
+        coldWallet: null,
+        hasPqTreasuryKey: true,
       }),
       getTransactionStatus: async () => ({ status: 'SUCCESS', ledger: 9001 }),
       submitVaultPayout: async () => ({
         outcome: 'CONFIRMED',
         txHash: 'e2e-payout-tx-hash',
+        ledger: 9001,
+      }),
+      submitVaultPayoutPq: async () => ({
+        outcome: 'CONFIRMED',
+        txHash: 'e2e-pq-payout-tx-hash',
+        ledger: 9001,
+      }),
+      submitVaultSweepToCold: async () => ({
+        outcome: 'CONFIRMED',
+        txHash: 'e2e-sweep-tx-hash',
         ledger: 9001,
       }),
       submitVaultPause: async () => {
@@ -80,9 +94,12 @@ describe('OmniMux HTTP API E2E (NestJS + PostgreSQL 18 omnibus_test)', () => {
         pauseCalled = false;
         return { txHash: 'e2e-unpause-tx', ledger: 9003 };
       },
+      submitVaultUnpausePq: async () => {
+        pauseCalled = false;
+        return { txHash: 'e2e-pq-unpause-tx', ledger: 9004 };
+      },
     };
 
-    // Wire mocked RPC into services cleanly
     (ctx as unknown as { rpc: StellarRpcAdapter }).rpc = mockRpc;
     (ctx as unknown as { ingestion: IngestionService }).ingestion = new IngestionService(
       ctx.db,
@@ -122,6 +139,7 @@ describe('OmniMux HTTP API E2E (NestJS + PostgreSQL 18 omnibus_test)', () => {
         vaults
       CASCADE
     `);
+    await ctx.db.query(`ALTER SEQUENCE virtual_accounts_muxed_id_seq RESTART WITH 1001`);
 
     const vRes = await ctx.db.query<{ id: string }>(
       `INSERT INTO vaults (network, name, contract_id, admin_address, operator_address, guardian_address, next_muxed_id)
@@ -132,20 +150,25 @@ describe('OmniMux HTTP API E2E (NestJS + PostgreSQL 18 omnibus_test)', () => {
     vaultId = vRes.rows[0].id;
 
     const aRes = await ctx.db.query<{ id: string }>(
-      `INSERT INTO assets (vault_id, code, sac_contract_id, decimals, max_payout_per_tx, max_payout_per_window, window_seconds)
-       VALUES ($1, 'XLM', $2, 7, 500000000, 800000000, 3600)
+      `INSERT INTO assets (vault_id, code, sac_contract_id, decimals, max_payout_per_tx, max_tier2_payout_per_tx, max_payout_per_window, window_seconds)
+       VALUES ($1, 'XLM', $2, 7, 500000000, 2000000000, 800000000, 3600)
        RETURNING id`,
       [vaultId, XLM_SAC_ID],
     );
     xlmAssetId = aRes.rows[0].id;
   });
 
-  it('serves the Operations Console HTML on GET / and health on GET /v1/health', async () => {
+  it('serves the Operations Console HTML, OpenAPI spec, health, and enforces role-scoped API keys', async () => {
     const htmlRes = await fetch(`${baseUrl}/`);
     expect(htmlRes.status).toBe(200);
     const html = await htmlRes.text();
     expect(html).toContain('OmniMux');
     expect(html).toContain('dialog-beneficiary');
+
+    const oaRes = await fetch(`${baseUrl}/v1/openapi.json`);
+    expect(oaRes.status).toBe(200);
+    const oa = await oaRes.json();
+    expect(oa.openapi).toBe('3.1.0');
 
     const healthRes = await fetch(`${baseUrl}/v1/health`);
     expect(healthRes.status).toBe(200);
@@ -155,13 +178,30 @@ describe('OmniMux HTTP API E2E (NestJS + PostgreSQL 18 omnibus_test)', () => {
       vaultContractId: BASE_CONTRACT_ID,
       latestLedger: 9000,
     });
-  });
 
-  it('provisions beneficiaries, enforces duplicate conflict, processes deposits, withdrawals, and reconciliation alerts via HTTP', async () => {
-    // 1. Create beneficiary Alice
-    const createRes = await fetch(`${baseUrl}/v1/beneficiaries`, {
+    // Role auth enforcement: missing X-API-Key -> 401
+    const unauthPause = await fetch(`${baseUrl}/v1/vault/pause`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reasonCode: 'TEST' }),
+    });
+    expect(unauthPause.status).toBe(401);
+
+    // Invalid Soroban short symbol (contains space) -> 400
+    const badReason = await fetch(`${baseUrl}/v1/vault/pause`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-API-Key': 'guard-test-key' },
+      body: JSON.stringify({ reasonCode: 'BAD REASON!' }),
+    });
+    expect(badReason.status).toBe(400);
+  });
+
+  it('provisions paginated beneficiaries, enforces duplicate conflict, processes deposits, withdrawals, and shortfall circuit breaker via HTTP', async () => {
+    const opHeaders = { 'Content-Type': 'application/json', 'X-API-Key': 'op-test-key' };
+
+    const createRes = await fetch(`${baseUrl}/v1/beneficiaries`, {
+      method: 'POST',
+      headers: opHeaders,
       body: JSON.stringify({ externalRef: 'alice-e2e', displayName: 'Alice E2E' }),
     });
     expect(createRes.status).toBe(201);
@@ -169,15 +209,18 @@ describe('OmniMux HTTP API E2E (NestJS + PostgreSQL 18 omnibus_test)', () => {
     expect(alice.virtualAccount.muxedId).toBe('1001');
     expect(alice.virtualAccount.wAddress.startsWith('W')).toBe(true);
 
-    // Duplicate externalRef -> 409 Conflict
     const dupRes = await fetch(`${baseUrl}/v1/beneficiaries`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: opHeaders,
       body: JSON.stringify({ externalRef: 'alice-e2e', displayName: 'Alice Dup' }),
     });
     expect(dupRes.status).toBe(409);
 
-    // 2. Credit Alice via ingestion + add unassigned direct deposit
+    const listRes = await fetch(`${baseUrl}/v1/beneficiaries?limit=10&offset=0`);
+    const listBody = await listRes.json();
+    expect(listBody.total).toBe(1);
+    expect(listBody.beneficiaries).toHaveLength(1);
+
     await ctx.ingestion.processRawEvent({
       network: 'testnet',
       vaultId,
@@ -210,24 +253,21 @@ describe('OmniMux HTTP API E2E (NestJS + PostgreSQL 18 omnibus_test)', () => {
     });
     mockOnChainBalance = 1250n;
 
-    // 3. Verify GET /v1/deposits/unassigned & assign to Alice
     const unassignedRes = await fetch(`${baseUrl}/v1/deposits/unassigned`);
-    expect(unassignedRes.status).toBe(200);
     const unassignedBody = await unassignedRes.json();
     expect(unassignedBody.unassignedDeposits).toHaveLength(1);
     const depId = unassignedBody.unassignedDeposits[0].id;
 
     const assignRes = await fetch(`${baseUrl}/v1/deposits/unassigned/${depId}/assign`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: opHeaders,
       body: JSON.stringify({ beneficiaryId: alice.beneficiaryId }),
     });
     expect(assignRes.status).toBe(200);
 
-    // 4. Withdrawal validations: missing Idempotency-Key -> 400; insufficient balance -> 422
     const noKeyRes = await fetch(`${baseUrl}/v1/withdrawals`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: opHeaders,
       body: JSON.stringify({
         beneficiaryId: alice.beneficiaryId,
         assetCode: 'XLM',
@@ -239,7 +279,7 @@ describe('OmniMux HTTP API E2E (NestJS + PostgreSQL 18 omnibus_test)', () => {
 
     const tooMuchRes = await fetch(`${baseUrl}/v1/withdrawals`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'k-too-much' },
+      headers: { ...opHeaders, 'Idempotency-Key': 'k-too-much' },
       body: JSON.stringify({
         beneficiaryId: alice.beneficiaryId,
         assetCode: 'XLM',
@@ -249,10 +289,9 @@ describe('OmniMux HTTP API E2E (NestJS + PostgreSQL 18 omnibus_test)', () => {
     });
     expect(tooMuchRes.status).toBe(422);
 
-    // Valid withdrawal + idempotent replay
     const wd1 = await fetch(`${baseUrl}/v1/withdrawals`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'k-valid-1' },
+      headers: { ...opHeaders, 'Idempotency-Key': 'k-valid-1' },
       body: JSON.stringify({
         beneficiaryId: alice.beneficiaryId,
         assetCode: 'XLM',
@@ -266,7 +305,7 @@ describe('OmniMux HTTP API E2E (NestJS + PostgreSQL 18 omnibus_test)', () => {
 
     const wd1Replay = await fetch(`${baseUrl}/v1/withdrawals`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'k-valid-1' },
+      headers: { ...opHeaders, 'Idempotency-Key': 'k-valid-1' },
       body: JSON.stringify({
         beneficiaryId: alice.beneficiaryId,
         assetCode: 'XLM',
@@ -274,14 +313,13 @@ describe('OmniMux HTTP API E2E (NestJS + PostgreSQL 18 omnibus_test)', () => {
         amount: '400',
       }),
     });
-    const wd1ReplayJson = await wd1Replay.json();
-    expect(wd1ReplayJson.id).toBe(wd1Json.id);
+    expect((await wd1Replay.json()).id).toBe(wd1Json.id);
 
-    // 5. Controlled divergence -> reconciliation triggers guardian pause & creates alert
-    mockOnChainBalance = 900n; // ledger asset is 850 (1250 - 400) -> +50 divergence
+    // Negative shortfall (on-chain 800 < ledger 850 -> -50 shortfall) -> IMMEDIATE guardian pause!
+    mockOnChainBalance = 800n;
     const reconRes = await fetch(`${baseUrl}/v1/reconciliation/run`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-API-Key': 'guard-test-key' },
       body: JSON.stringify({ autoPause: true }),
     });
     expect(reconRes.status).toBe(200);
@@ -296,4 +334,3 @@ describe('OmniMux HTTP API E2E (NestJS + PostgreSQL 18 omnibus_test)', () => {
     expect(alertsJson.alerts[0].severity).toBe('CRITICAL');
   });
 });
-

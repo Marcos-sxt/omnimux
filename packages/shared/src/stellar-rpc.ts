@@ -9,6 +9,7 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 import type { RawContractEventInput } from './event-parser.js';
+import { signPqUnpause, signTier2PayoutPq } from './pq.js';
 import { parseContractError } from './types.js';
 
 export interface SubmitPayoutParams {
@@ -19,6 +20,10 @@ export interface SubmitPayoutParams {
   destinationAddress: string;
   amount: bigint;
   validUntilLedger: number;
+}
+
+export interface SubmitPqPayoutParams extends SubmitPayoutParams {
+  pqSeedHex: string;
 }
 
 export interface SubmitPayoutResult {
@@ -35,6 +40,8 @@ export interface OnChainVaultConfig {
   guardian: string;
   paused: boolean;
   maxRequestTtlLedgers: number;
+  coldWallet: string | null;
+  hasPqTreasuryKey: boolean;
 }
 
 export interface StellarRpcAdapter {
@@ -51,6 +58,15 @@ export interface StellarRpcAdapter {
   getVaultConfig(vaultContractId: string): Promise<OnChainVaultConfig>;
   getTransactionStatus(txHash: string): Promise<{ status: 'SUCCESS' | 'FAILED' | 'NOT_FOUND'; ledger?: number }>;
   submitVaultPayout(params: SubmitPayoutParams): Promise<SubmitPayoutResult>;
+  submitVaultPayoutPq(params: SubmitPqPayoutParams): Promise<SubmitPayoutResult>;
+  submitVaultSweepToCold(params: {
+    vaultContractId: string;
+    operatorSecret: string;
+    requestIdHex: string;
+    sacContractId: string;
+    amount: bigint;
+    validUntilLedger: number;
+  }): Promise<SubmitPayoutResult>;
   submitVaultPause(params: {
     vaultContractId: string;
     callerSecret: string;
@@ -59,6 +75,13 @@ export interface StellarRpcAdapter {
   submitVaultUnpause(params: {
     vaultContractId: string;
     adminSecret: string;
+  }): Promise<{ txHash: string; ledger: number }>;
+  submitVaultUnpausePq(params: {
+    vaultContractId: string;
+    submitterSecret: string;
+    nonceHex: string;
+    validUntilLedger: number;
+    pqSeedHex: string;
   }): Promise<{ txHash: string; ledger: number }>;
 }
 
@@ -74,7 +97,10 @@ async function withRpcRetry<T>(fn: () => Promise<T>, maxAttempts = 4): Promise<T
     } catch (err) {
       lastErr = err;
       const msg = err instanceof Error ? err.message : String(err);
-      if (attempt < maxAttempts && (msg.includes('fetch failed') || msg.includes('ECONNRESET') || msg.includes('ETIMEDOUT'))) {
+      if (
+        attempt < maxAttempts &&
+        (msg.includes('fetch failed') || msg.includes('ECONNRESET') || msg.includes('ETIMEDOUT'))
+      ) {
         await sleep(800 * attempt);
         continue;
       }
@@ -113,6 +139,8 @@ export class SorobanRpcClient implements StellarRpcAdapter {
     const vaultScValB64 = Address.fromString(params.vaultContractId).toScVal().toXDR('base64');
     const transferSymB64 = xdr.ScVal.scvSymbol('transfer').toXDR('base64');
     const mintSymB64 = xdr.ScVal.scvSymbol('mint').toXDR('base64');
+    const clawbackSymB64 = xdr.ScVal.scvSymbol('clawback').toXDR('base64');
+    const burnSymB64 = xdr.ScVal.scvSymbol('burn').toXDR('base64');
 
     const filters: rpc.Api.EventFilter[] = [
       {
@@ -122,6 +150,8 @@ export class SorobanRpcClient implements StellarRpcAdapter {
           [transferSymB64, '*', vaultScValB64, '**'],
           [transferSymB64, vaultScValB64, '*', '**'],
           [mintSymB64, vaultScValB64, '**'],
+          [clawbackSymB64, '*', vaultScValB64, '**'],
+          [burnSymB64, vaultScValB64, '**'],
         ],
       },
     ];
@@ -156,7 +186,6 @@ export class SorobanRpcClient implements StellarRpcAdapter {
     try {
       account = await this.server.getAccount(pubKey);
     } catch {
-      // Fallback dummy sequence for read-only simulation
       const { Account } = await import('@stellar/stellar-sdk');
       account = new Account(pubKey, '0');
     }
@@ -215,6 +244,8 @@ export class SorobanRpcClient implements StellarRpcAdapter {
       guardian: string;
       paused: boolean;
       max_request_ttl_ledgers: number;
+      cold_wallet?: string | null;
+      pq_treasury_pubkey?: Uint8Array | null;
     };
     return {
       admin: raw.admin,
@@ -222,13 +253,15 @@ export class SorobanRpcClient implements StellarRpcAdapter {
       guardian: raw.guardian,
       paused: Boolean(raw.paused),
       maxRequestTtlLedgers: Number(raw.max_request_ttl_ledgers),
+      coldWallet: raw.cold_wallet ?? null,
+      hasPqTreasuryKey: Boolean(raw.pq_treasury_pubkey && raw.pq_treasury_pubkey.length === 1312),
     };
   }
 
   async getTransactionStatus(
     txHash: string,
   ): Promise<{ status: 'SUCCESS' | 'FAILED' | 'NOT_FOUND'; ledger?: number }> {
-    const tx = await this.server.getTransaction(txHash);
+    const tx = await withRpcRetry(() => this.server.getTransaction(txHash));
     if (tx.status === rpc.Api.GetTransactionStatus.SUCCESS) {
       return { status: 'SUCCESS', ledger: tx.ledger };
     }
@@ -242,9 +275,9 @@ export class SorobanRpcClient implements StellarRpcAdapter {
     signer: Keypair,
     op: xdr.Operation,
   ): Promise<{ txHash: string; ledger: number }> {
-    const account = await this.server.getAccount(signer.publicKey());
+    const account = await withRpcRetry(() => this.server.getAccount(signer.publicKey()));
     const built = new TransactionBuilder(account, {
-      fee: '100000',
+      fee: '200000',
       networkPassphrase: this.networkPassphrase,
     })
       .addOperation(op)
@@ -272,41 +305,43 @@ export class SorobanRpcClient implements StellarRpcAdapter {
     throw new Error(`TIMEOUT waiting for tx ${sent.hash}`);
   }
 
-  async submitVaultPayout(params: SubmitPayoutParams): Promise<SubmitPayoutResult> {
-    const operator = Keypair.fromSecret(params.operatorSecret);
-    const vault = new Contract(params.vaultContractId);
-    const op = vault.call(
-      'payout',
-      nativeToScVal(Buffer.from(params.requestIdHex, 'hex'), { type: 'bytes' }),
-      Address.fromString(params.sacContractId).toScVal(),
-      Address.fromString(params.destinationAddress).toScVal(),
-      nativeToScVal(params.amount, { type: 'i128' }),
-      nativeToScVal(params.validUntilLedger, { type: 'u32' }),
-    );
+  private async simulateAndSubmitContractOp(
+    signer: Keypair,
+    op: xdr.Operation,
+  ): Promise<SubmitPayoutResult> {
+    let sim: rpc.Api.SimulateTransactionResponse;
+    let built: ReturnType<TransactionBuilder['build']>;
+    try {
+      const account = await withRpcRetry(() => this.server.getAccount(signer.publicKey()));
+      built = new TransactionBuilder(account, {
+        fee: '200000',
+        networkPassphrase: this.networkPassphrase,
+      })
+        .addOperation(op)
+        .setTimeout(60)
+        .build();
+      sim = await withRpcRetry(() => this.server.simulateTransaction(built));
+    } catch (err) {
+      // Pre-submission RPC failure: transaction was NEVER broadcast on-chain, safe to release reservation
+      return {
+        outcome: 'FAILED_DEFINITIVE',
+        errorCode: 'SIMULATION_RPC_ERROR',
+        errorMessage: err instanceof Error ? err.message : String(err),
+      };
+    }
 
-    // 1. Pre-flight simulation to catch deterministic policy/auth rejections before submission
-    const account = await this.server.getAccount(operator.publicKey());
-    const built = new TransactionBuilder(account, {
-      fee: '100000',
-      networkPassphrase: this.networkPassphrase,
-    })
-      .addOperation(op)
-      .setTimeout(60)
-      .build();
-
-    const sim = await this.server.simulateTransaction(built);
     if (!rpc.Api.isSimulationSuccess(sim)) {
       const parsed = parseContractError(sim.error);
+      // Transaction was never broadcast; distinguish deterministic contract policy rejection vs simulation error
       return {
-        outcome: parsed.isDeterministicPolicyError ? 'FAILED_DEFINITIVE' : 'FAILED_DEFINITIVE',
-        errorCode: parsed.code,
+        outcome: 'FAILED_DEFINITIVE',
+        errorCode: parsed.isDeterministicPolicyError ? parsed.code : 'SIMULATION_RPC_ERROR',
         errorMessage: parsed.message,
       };
     }
 
-    // 2. Assemble, sign, and submit
     const prepared = rpc.assembleTransaction(built, sim).build();
-    prepared.sign(operator);
+    prepared.sign(signer);
 
     let txHash: string | undefined;
     try {
@@ -354,6 +389,64 @@ export class SorobanRpcClient implements StellarRpcAdapter {
     }
   }
 
+  async submitVaultPayout(params: SubmitPayoutParams): Promise<SubmitPayoutResult> {
+    const operator = Keypair.fromSecret(params.operatorSecret);
+    const vault = new Contract(params.vaultContractId);
+    const op = vault.call(
+      'payout',
+      nativeToScVal(Buffer.from(params.requestIdHex, 'hex'), { type: 'bytes' }),
+      Address.fromString(params.sacContractId).toScVal(),
+      Address.fromString(params.destinationAddress).toScVal(),
+      nativeToScVal(params.amount, { type: 'i128' }),
+      nativeToScVal(params.validUntilLedger, { type: 'u32' }),
+    );
+    return this.simulateAndSubmitContractOp(operator, op);
+  }
+
+  async submitVaultPayoutPq(params: SubmitPqPayoutParams): Promise<SubmitPayoutResult> {
+    const operator = Keypair.fromSecret(params.operatorSecret);
+    const vault = new Contract(params.vaultContractId);
+    const pqSignature = signTier2PayoutPq({
+      vaultContractId: params.vaultContractId,
+      requestIdHex: params.requestIdHex,
+      sacContractId: params.sacContractId,
+      destinationAddress: params.destinationAddress,
+      amount: params.amount,
+      validUntilLedger: params.validUntilLedger,
+      pqSeedHex: params.pqSeedHex,
+    });
+    const op = vault.call(
+      'payout_pq_approved',
+      nativeToScVal(Buffer.from(params.requestIdHex, 'hex'), { type: 'bytes' }),
+      Address.fromString(params.sacContractId).toScVal(),
+      Address.fromString(params.destinationAddress).toScVal(),
+      nativeToScVal(params.amount, { type: 'i128' }),
+      nativeToScVal(params.validUntilLedger, { type: 'u32' }),
+      nativeToScVal(Buffer.from(pqSignature), { type: 'bytes' }),
+    );
+    return this.simulateAndSubmitContractOp(operator, op);
+  }
+
+  async submitVaultSweepToCold(params: {
+    vaultContractId: string;
+    operatorSecret: string;
+    requestIdHex: string;
+    sacContractId: string;
+    amount: bigint;
+    validUntilLedger: number;
+  }): Promise<SubmitPayoutResult> {
+    const operator = Keypair.fromSecret(params.operatorSecret);
+    const vault = new Contract(params.vaultContractId);
+    const op = vault.call(
+      'sweep_to_cold',
+      nativeToScVal(Buffer.from(params.requestIdHex, 'hex'), { type: 'bytes' }),
+      Address.fromString(params.sacContractId).toScVal(),
+      nativeToScVal(params.amount, { type: 'i128' }),
+      nativeToScVal(params.validUntilLedger, { type: 'u32' }),
+    );
+    return this.simulateAndSubmitContractOp(operator, op);
+  }
+
   async submitVaultPause(params: {
     vaultContractId: string;
     callerSecret: string;
@@ -378,6 +471,32 @@ export class SorobanRpcClient implements StellarRpcAdapter {
     const admin = Keypair.fromSecret(params.adminSecret);
     const vault = new Contract(params.vaultContractId);
     return this.submitSignedOp(admin, vault.call('unpause'));
+  }
+
+  async submitVaultUnpausePq(params: {
+    vaultContractId: string;
+    submitterSecret: string;
+    nonceHex: string;
+    validUntilLedger: number;
+    pqSeedHex: string;
+  }): Promise<{ txHash: string; ledger: number }> {
+    const submitter = Keypair.fromSecret(params.submitterSecret);
+    const vault = new Contract(params.vaultContractId);
+    const pqSignature = signPqUnpause({
+      vaultContractId: params.vaultContractId,
+      nonceHex: params.nonceHex,
+      validUntilLedger: params.validUntilLedger,
+      pqSeedHex: params.pqSeedHex,
+    });
+    return this.submitSignedOp(
+      submitter,
+      vault.call(
+        'unpause_pq',
+        nativeToScVal(Buffer.from(params.nonceHex, 'hex'), { type: 'bytes' }),
+        nativeToScVal(params.validUntilLedger, { type: 'u32' }),
+        nativeToScVal(Buffer.from(pqSignature), { type: 'bytes' }),
+      ),
+    );
   }
 }
 
@@ -418,4 +537,3 @@ export async function fundTestnetAccount(
     }
   }
 }
-

@@ -42,6 +42,10 @@ export const VAULT_ERROR_MAP: Record<number, { code: string; message: string }> 
   11: { code: 'REQUEST_TTL_TOO_LONG', message: 'Payout valid_until_ledger exceeds max TTL' },
   12: { code: 'DUPLICATE_REQUEST', message: 'Payout request_id was already executed' },
   13: { code: 'ARITHMETIC_OVERFLOW', message: 'Arithmetic overflow in policy calculation' },
+  14: { code: 'PQ_KEY_NOT_CONFIGURED', message: 'Post-quantum ML-DSA-44 treasury key is not configured' },
+  15: { code: 'EXCEEDS_TIER2_LIMIT', message: 'Payout exceeds max_tier2_payout_per_tx limit' },
+  16: { code: 'COLD_WALLET_NOT_CONFIGURED', message: 'Cold wallet allowlist destination is not configured' },
+  17: { code: 'INVALID_DESTINATION', message: 'Invalid payout destination address' },
 };
 
 export function parseContractError(rawMessage: string): {
@@ -69,8 +73,15 @@ export function parseContractError(rawMessage: string): {
       isDeterministicPolicyError: true,
     };
   }
+  if (rawMessage.includes('Error(Crypto,')) {
+    return {
+      code: 'INVALID_PQ_SIGNATURE',
+      message: 'ML-DSA-44 post-quantum signature verification failed on-chain',
+      isDeterministicPolicyError: true,
+    };
+  }
   return {
-    code: 'RPC_OR_EXECUTION_ERROR',
+    code: 'SIMULATION_RPC_ERROR',
     message: rawMessage,
     isDeterministicPolicyError: false,
   };
@@ -84,6 +95,8 @@ export interface VaultRow {
   admin_address: string;
   operator_address: string;
   guardian_address: string;
+  cold_wallet_address: string | null;
+  pq_treasury_pubkey_hex: string | null;
   next_muxed_id: string;
   is_paused: boolean;
   created_at: Date;
@@ -96,6 +109,7 @@ export interface AssetRow {
   sac_contract_id: string;
   decimals: number;
   max_payout_per_tx: string;
+  max_tier2_payout_per_tx: string;
   max_payout_per_window: string;
   window_seconds: string;
   enabled: boolean;
@@ -115,8 +129,13 @@ export interface AppConfig {
   vaultAdminSecret: string;
   vaultOperatorSecret: string;
   vaultGuardianSecret: string;
+  vaultColdWalletAddress: string;
+  vaultPqSecretSeedHex: string;
   apiPort: number;
   apiBaseUrl: string;
+  apiOperatorKey: string;
+  apiGuardianKey: string;
+  apiAdminKey: string;
   workerPollIntervalMs: number;
   reconcileIntervalMs: number;
   autoPauseOnDivergence: boolean;
@@ -142,12 +161,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     vaultAdminSecret: env.VAULT_ADMIN_SECRET ?? '',
     vaultOperatorSecret: env.VAULT_OPERATOR_SECRET ?? '',
     vaultGuardianSecret: env.VAULT_GUARDIAN_SECRET ?? '',
+    vaultColdWalletAddress: env.VAULT_COLD_WALLET_ADDRESS ?? '',
+    vaultPqSecretSeedHex: env.VAULT_PQ_SECRET_SEED_HEX ?? '',
     apiPort: Number(env.API_PORT ?? '3000'),
     apiBaseUrl: env.API_BASE_URL ?? 'http://127.0.0.1:3000',
+    apiOperatorKey: env.API_OPERATOR_KEY ?? '',
+    apiGuardianKey: env.API_GUARDIAN_KEY ?? '',
+    apiAdminKey: env.API_ADMIN_KEY ?? '',
     workerPollIntervalMs: Number(env.WORKER_POLL_INTERVAL_MS ?? '5000'),
     reconcileIntervalMs: Number(env.RECONCILE_INTERVAL_MS ?? '30000'),
     autoPauseOnDivergence: (env.AUTO_PAUSE_ON_DIVERGENCE ?? 'true').toLowerCase() === 'true',
     withdrawalValidTtlLedgers: Number(env.WITHDRAWAL_VALID_TTL_LEDGERS ?? '60'),
   };
 }
-

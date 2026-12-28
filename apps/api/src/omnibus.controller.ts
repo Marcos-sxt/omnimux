@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   BadRequestException,
   Body,
@@ -10,14 +11,53 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
+  UnauthorizedException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { InsufficientBalanceError } from '@omnibus/shared';
+import {
+  Address,
+  Asset,
+  Contract,
+  Keypair,
+  Operation,
+  TransactionBuilder,
+  nativeToScVal,
+  rpc,
+  type xdr,
+} from '@stellar/stellar-sdk';
+import {
+  InsufficientBalanceError,
+  fundTestnetAccount,
+  parsePositiveI128,
+} from '@omnibus/shared';
 import { OmnibusContext } from './omnibus.context.js';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SHORT_SYMBOL_RE = /^[A-Za-z0-9_]{1,9}$/;
 
 @Controller('v1')
 export class OmnibusController {
   constructor(@Inject(OmnibusContext) private readonly ctx: OmnibusContext) {}
+
+  private assertRoleKey(role: 'operator' | 'guardian' | 'admin', providedKey?: string) {
+    const expected =
+      role === 'operator'
+        ? this.ctx.config.apiOperatorKey
+        : role === 'guardian'
+          ? this.ctx.config.apiGuardianKey
+          : this.ctx.config.apiAdminKey;
+    // Enforced whenever role API keys are configured in environment
+    if (expected && providedKey !== expected) {
+      throw new UnauthorizedException(`Valid X-API-Key for role '${role}' is required`);
+    }
+  }
+
+  private assertUuid(value: string, label: string) {
+    if (!UUID_RE.test(value)) {
+      throw new BadRequestException(`Invalid UUID for ${label}`);
+    }
+  }
 
   private async requireVault() {
     const vault = await this.ctx.resolvePrimaryVault();
@@ -25,6 +65,48 @@ export class OmnibusController {
       throw new NotFoundException('No vault configured in database. Run pnpm deploy:vault first.');
     }
     return vault;
+  }
+
+  @Get('openapi.json')
+  openApiSpec() {
+    return {
+      openapi: '3.1.0',
+      info: {
+        title: 'OmniMux Programmable Omnibus API',
+        version: '0.2.0',
+        description:
+          'CAP-84 (W...) multi-asset omnibus vault API with double-entry PostgreSQL ledger, Soroban Protocol 30 ML-DSA-44 post-quantum dual-control, and automated circuit breakers.',
+      },
+      paths: {
+        '/v1/health': { get: { summary: 'API, DB, checkpoint, and latest Stellar ledger health' } },
+        '/v1/vault': { get: { summary: 'Vault config, on-chain policies, balances, and PQ status' } },
+        '/v1/vault/pause': { post: { summary: 'Trigger guardian/admin circuit breaker pause()' } },
+        '/v1/vault/unpause': { post: { summary: 'Admin unpause()' } },
+        '/v1/vault/unpause-pq': {
+          post: { summary: 'Protocol 30 ML-DSA-44 post-quantum emergency unpause_pq()' },
+        },
+        '/v1/beneficiaries': {
+          get: { summary: 'Paginated beneficiaries with CAP-84 W... addresses and multi-asset balances' },
+          post: { summary: 'Provision beneficiary + lock-free CAP-84 W... address' },
+        },
+        '/v1/beneficiaries/{id}/ledger': { get: { summary: 'Double-entry audit statement' } },
+        '/v1/deposits/unassigned': { get: { summary: 'List quarantined unassigned deposits' } },
+        '/v1/deposits/unassigned/{id}/assign': {
+          post: { summary: 'Reclassify unassigned deposit via compensating journal entry' },
+        },
+        '/v1/withdrawals': {
+          post: {
+            summary: 'Idempotent payout (Tier-1 hot cap or Tier-2 ML-DSA-44 post-quantum dual-control)',
+          },
+        },
+        '/v1/withdrawals/{id}': { get: { summary: 'Inspect withdrawal state machine status' } },
+        '/v1/reconciliation/run': { post: { summary: 'Run DoS-safe on-chain vs ledger reconciliation' } },
+        '/v1/reconciliation/alerts': { get: { summary: 'List reconciliation & circuit breaker alerts' } },
+        '/v1/demo/deposit': {
+          post: { summary: 'Testnet-only helper: send live SAC deposit to a beneficiary W... address' },
+        },
+      },
+    };
   }
 
   @Get('health')
@@ -63,13 +145,15 @@ export class OmnibusController {
       sac_contract_id: string;
       decimals: number;
       max_payout_per_tx: string;
+      max_tier2_payout_per_tx: string;
       max_payout_per_window: string;
       window_seconds: string;
       enabled: boolean;
     }>(
       `SELECT id, code, sac_contract_id, decimals, max_payout_per_tx::text,
-              max_payout_per_window::text, window_seconds::text, enabled
-       FROM assets WHERE vault_id = $1`,
+              max_tier2_payout_per_tx::text, max_payout_per_window::text,
+              window_seconds::text, enabled
+       FROM assets WHERE vault_id = $1 ORDER BY code ASC`,
       [vault.id],
     );
 
@@ -98,8 +182,10 @@ export class OmnibusController {
           enabled: a.enabled,
           policy: {
             maxPayoutPerTx: a.max_payout_per_tx,
+            maxTier2PayoutPerTx: a.max_tier2_payout_per_tx,
             maxPayoutPerWindow: a.max_payout_per_window,
             windowSeconds: a.window_seconds,
+            windowType: 'FIXED_TUMBLING_BUCKET',
           },
           onChainBalance,
           ledger: {
@@ -123,6 +209,8 @@ export class OmnibusController {
         admin: vault.admin_address,
         operator: vault.operator_address,
         guardian: vault.guardian_address,
+        coldWallet: onChainConfig?.coldWallet ?? vault.cold_wallet_address ?? null,
+        hasPqTreasuryKey: onChainConfig?.hasPqTreasuryKey ?? Boolean(vault.pq_treasury_pubkey_hex),
       },
       isPaused: onChainConfig?.paused ?? vault.is_paused,
       onChainConfig,
@@ -134,14 +222,23 @@ export class OmnibusController {
 
   @Post('vault/pause')
   @HttpCode(200)
-  async pauseVault(@Body() body: { reasonCode?: string } = {}) {
+  async pauseVault(
+    @Headers('x-api-key') apiKey: string | undefined,
+    @Body() body: { reasonCode?: string } = {},
+  ) {
+    this.assertRoleKey('guardian', apiKey);
     const vault = await this.requireVault();
     const callerSecret =
       this.ctx.config.vaultGuardianSecret || this.ctx.config.vaultAdminSecret;
     if (!callerSecret) {
       throw new BadRequestException('VAULT_GUARDIAN_SECRET or VAULT_ADMIN_SECRET not configured');
     }
-    const reasonCode = (body?.reasonCode ?? 'MANUAL_OPS').slice(0, 9);
+    const reasonCode = (body?.reasonCode ?? 'MANUAL_OP').trim();
+    if (!SHORT_SYMBOL_RE.test(reasonCode)) {
+      throw new BadRequestException(
+        'reasonCode must be 1..9 ASCII alphanumeric/underscore characters (Soroban short Symbol)',
+      );
+    }
     const tx = await this.ctx.rpc.submitVaultPause({
       vaultContractId: vault.contract_id,
       callerSecret,
@@ -153,7 +250,8 @@ export class OmnibusController {
 
   @Post('vault/unpause')
   @HttpCode(200)
-  async unpauseVault() {
+  async unpauseVault(@Headers('x-api-key') apiKey: string | undefined) {
+    this.assertRoleKey('admin', apiKey);
     const vault = await this.requireVault();
     if (!this.ctx.config.vaultAdminSecret) {
       throw new BadRequestException('VAULT_ADMIN_SECRET not configured');
@@ -163,34 +261,83 @@ export class OmnibusController {
       adminSecret: this.ctx.config.vaultAdminSecret,
     });
     await this.ctx.db.query(`UPDATE vaults SET is_paused = FALSE WHERE id = $1`, [vault.id]);
-    return { status: 'ACTIVE', txHash: tx.txHash, ledger: tx.ledger };
+    return { status: 'ACTIVE', method: 'ED25519_ADMIN', txHash: tx.txHash, ledger: tx.ledger };
+  }
+
+  @Post('vault/unpause-pq')
+  @HttpCode(200)
+  async unpauseVaultPq(@Headers('x-api-key') apiKey: string | undefined) {
+    this.assertRoleKey('admin', apiKey);
+    const vault = await this.requireVault();
+    if (!this.ctx.config.vaultPqSecretSeedHex) {
+      throw new BadRequestException('VAULT_PQ_SECRET_SEED_HEX is not configured');
+    }
+    const submitterSecret =
+      this.ctx.config.vaultOperatorSecret || this.ctx.config.vaultGuardianSecret;
+    if (!submitterSecret) {
+      throw new BadRequestException('No fee-paying submitter key configured');
+    }
+    const latestLedger = await this.ctx.rpc.getLatestLedger();
+    const nonceHex = randomBytes(32).toString('hex');
+    const tx = await this.ctx.rpc.submitVaultUnpausePq({
+      vaultContractId: vault.contract_id,
+      submitterSecret,
+      nonceHex,
+      validUntilLedger: latestLedger + 60,
+      pqSeedHex: this.ctx.config.vaultPqSecretSeedHex,
+    });
+    await this.ctx.db.query(`UPDATE vaults SET is_paused = FALSE WHERE id = $1`, [vault.id]);
+    return {
+      status: 'ACTIVE',
+      method: 'ML_DSA_44_POST_QUANTUM',
+      nonceHex,
+      txHash: tx.txHash,
+      ledger: tx.ledger,
+    };
   }
 
   @Post('beneficiaries')
-  async createBeneficiary(@Body() body: { externalRef?: string; displayName?: string }) {
+  async createBeneficiary(
+    @Headers('x-api-key') apiKey: string | undefined,
+    @Body() body: { externalRef?: string; displayName?: string },
+  ) {
+    this.assertRoleKey('operator', apiKey);
     const vault = await this.requireVault();
-    if (!body?.externalRef || !body?.displayName) {
-      throw new BadRequestException('externalRef and displayName are required');
+    const ref = body?.externalRef?.trim() ?? '';
+    const name = body?.displayName?.trim() ?? '';
+    if (!ref || !name || ref.length > 80 || name.length > 120) {
+      throw new BadRequestException(
+        'externalRef (1..80 chars) and displayName (1..120 chars) are required',
+      );
     }
     try {
       return await this.ctx.virtualAccounts.createBeneficiaryWithVirtualAccount(
         vault.id,
-        body.externalRef,
-        body.displayName,
+        ref,
+        name,
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes('duplicate key')) {
-        throw new ConflictException(`Beneficiary with externalRef '${body.externalRef}' already exists`);
+        throw new ConflictException(`Beneficiary with externalRef '${ref}' already exists`);
       }
       throw new BadRequestException(msg);
     }
   }
 
   @Get('beneficiaries')
-  async listBeneficiaries() {
+  async listBeneficiaries(
+    @Query('limit') limitRaw?: string,
+    @Query('offset') offsetRaw?: string,
+  ) {
     const vault = await this.requireVault();
-    const rows = await this.ctx.virtualAccounts.listBeneficiariesWithBalances(vault.id);
+    const limit = limitRaw ? Number(limitRaw) : 50;
+    const offset = offsetRaw ? Number(offsetRaw) : 0;
+    const paged = await this.ctx.virtualAccounts.listBeneficiariesWithBalances(vault.id, {
+      limit,
+      offset,
+    });
+
     const grouped = new Map<
       string,
       {
@@ -207,7 +354,7 @@ export class OmnibusController {
       }
     >();
 
-    for (const r of rows) {
+    for (const r of paged.rows) {
       let entry = grouped.get(r.beneficiary_id);
       if (!entry) {
         entry = {
@@ -235,12 +382,16 @@ export class OmnibusController {
     return {
       vaultId: vault.id,
       contractId: vault.contract_id,
+      total: paged.total,
+      limit: paged.limit,
+      offset: paged.offset,
       beneficiaries: [...grouped.values()],
     };
   }
 
   @Get('beneficiaries/:id/ledger')
   async getBeneficiaryLedger(@Param('id') beneficiaryId: string) {
+    this.assertUuid(beneficiaryId, 'beneficiaryId');
     const lines = await this.ctx.ledger.getBeneficiaryLedger(beneficiaryId);
     return { beneficiaryId, entries: lines };
   }
@@ -256,7 +407,8 @@ export class OmnibusController {
        JOIN assets a ON a.id = ud.asset_id
        JOIN chain_events ce ON ce.id = ud.chain_event_id
        WHERE ud.vault_id = $1
-       ORDER BY ud.created_at DESC`,
+       ORDER BY ud.created_at DESC
+       LIMIT 100`,
       [vault.id],
     );
     return { vaultId: vault.id, unassignedDeposits: res.rows };
@@ -265,12 +417,16 @@ export class OmnibusController {
   @Post('deposits/unassigned/:id/assign')
   @HttpCode(200)
   async assignUnassignedDeposit(
+    @Headers('x-api-key') apiKey: string | undefined,
     @Param('id') id: string,
     @Body() body: { beneficiaryId?: string },
   ) {
+    this.assertRoleKey('operator', apiKey);
+    this.assertUuid(id, 'unassignedDepositId');
     if (!body?.beneficiaryId) {
       throw new BadRequestException('beneficiaryId is required');
     }
+    this.assertUuid(body.beneficiaryId, 'beneficiaryId');
     try {
       return await this.ctx.ledger.assignUnassignedDeposit(id, body.beneficiaryId);
     } catch (err) {
@@ -280,13 +436,18 @@ export class OmnibusController {
 
   @Post('ingestion/run')
   @HttpCode(200)
-  async runIngestion(@Body() body: { fromLedger?: number } = {}) {
+  async runIngestion(
+    @Headers('x-api-key') apiKey: string | undefined,
+    @Body() body: { fromLedger?: number } = {},
+  ) {
+    this.assertRoleKey('operator', apiKey);
     const vault = await this.requireVault();
     return this.ctx.ingestion.ingestVaultOnce(vault.id, body?.fromLedger);
   }
 
   @Post('withdrawals')
   async createWithdrawal(
+    @Headers('x-api-key') apiKey: string | undefined,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Body()
     body: {
@@ -294,17 +455,23 @@ export class OmnibusController {
       assetCode?: string;
       destinationAddress?: string;
       amount?: string;
+      tier2PqApproved?: boolean;
     },
   ) {
+    this.assertRoleKey('operator', apiKey);
     const vault = await this.requireVault();
-    if (!idempotencyKey) {
-      throw new BadRequestException('Idempotency-Key header is required');
+    if (!idempotencyKey || idempotencyKey.length > 128) {
+      throw new BadRequestException('Idempotency-Key header (1..128 chars) is required');
     }
     if (!body?.beneficiaryId || !body?.destinationAddress || !body?.amount) {
       throw new BadRequestException('beneficiaryId, destinationAddress, and amount are required');
     }
+    this.assertUuid(body.beneficiaryId, 'beneficiaryId');
     if (!this.ctx.config.vaultOperatorSecret) {
       throw new BadRequestException('VAULT_OPERATOR_SECRET is not configured');
+    }
+    if (body.tier2PqApproved && !this.ctx.config.vaultPqSecretSeedHex) {
+      throw new BadRequestException('VAULT_PQ_SECRET_SEED_HEX is not configured for Tier-2 PQ payout');
     }
 
     try {
@@ -317,6 +484,7 @@ export class OmnibusController {
         idempotencyKey,
         operatorSecret: this.ctx.config.vaultOperatorSecret,
         validTtlLedgers: this.ctx.config.withdrawalValidTtlLedgers,
+        pqSeedHex: body.tier2PqApproved ? this.ctx.config.vaultPqSecretSeedHex : undefined,
       });
     } catch (err) {
       if (err instanceof InsufficientBalanceError) {
@@ -331,6 +499,7 @@ export class OmnibusController {
 
   @Get('withdrawals/:id')
   async getWithdrawal(@Param('id') id: string) {
+    this.assertUuid(id, 'withdrawalId');
     const record = await this.ctx.withdrawals.getById(id);
     if (!record) {
       throw new NotFoundException(`Withdrawal not found: ${id}`);
@@ -340,11 +509,17 @@ export class OmnibusController {
 
   @Post('reconciliation/run')
   @HttpCode(200)
-  async runReconciliation(@Body() body: { autoPause?: boolean } = {}) {
+  async runReconciliation(
+    @Headers('x-api-key') apiKey: string | undefined,
+    @Body() body: { autoPause?: boolean; pauseOnPositiveDivergence?: boolean } = {},
+  ) {
+    this.assertRoleKey('guardian', apiKey);
     const vault = await this.requireVault();
     const autoPause = body?.autoPause ?? this.ctx.config.autoPauseOnDivergence;
     const results = await this.ctx.reconciliation.runForVault(vault.id, {
       autoPauseOnDivergence: autoPause,
+      pauseOnPositiveDivergence: body?.pauseOnPositiveDivergence ?? false,
+      reingestBeforePause: () => this.ctx.ingestion.ingestVaultOnce(vault.id),
       guardianSecret: this.ctx.config.vaultGuardianSecret,
     });
     return { vaultId: vault.id, results };
@@ -356,5 +531,116 @@ export class OmnibusController {
     const alerts = await this.ctx.reconciliation.listAlerts(vault.id);
     return { vaultId: vault.id, alerts };
   }
-}
 
+  /**
+   * Testnet-only interactive demo endpoint allowing evaluators in the Operations Console
+   * to send a real on-chain SAC deposit (XLM or tUSDC) to any W... address and watch live ingestion.
+   */
+  @Post('demo/deposit')
+  @HttpCode(200)
+  async demoTestnetDeposit(
+    @Body() body: { wAddress?: string; assetCode?: string; amount?: string },
+  ) {
+    if (this.ctx.config.stellarNetwork !== 'testnet') {
+      throw new BadRequestException('Demo deposit helper is only available on testnet');
+    }
+    const vault = await this.requireVault();
+    const wAddress = body?.wAddress?.trim() ?? '';
+    const assetCode = body?.assetCode ?? 'XLM';
+    if (!wAddress || (!wAddress.startsWith('W') && !wAddress.startsWith('C'))) {
+      throw new BadRequestException('Valid CAP-84 W... (or base C...) address is required');
+    }
+    const amount = parsePositiveI128(body?.amount ?? '100000000');
+
+    const assetRes = await this.ctx.db.query<{ sac_contract_id: string }>(
+      `SELECT sac_contract_id FROM assets WHERE vault_id = $1 AND code = $2 AND enabled = TRUE`,
+      [vault.id, assetCode],
+    );
+    const assetRow = assetRes.rows[0];
+    if (!assetRow) {
+      throw new BadRequestException(`Asset ${assetCode} not enabled in vault`);
+    }
+
+    const sender = Keypair.random();
+    await fundTestnetAccount(sender.publicKey(), this.ctx.rpc);
+
+    // If tUSDC, open trustline and issue tokens from testnet issuer first
+    if (assetCode === 'tUSDC') {
+      if (!this.ctx.config.tusdcIssuerSecret) {
+        throw new BadRequestException('TUSDC_ISSUER_SECRET not configured');
+      }
+      const issuer = Keypair.fromSecret(this.ctx.config.tusdcIssuerSecret);
+      const tusdc = new Asset('tUSDC', issuer.publicKey());
+      const acc = await this.ctx.rpc.server.getAccount(sender.publicKey());
+      const humanStr = (Number(amount) / 1e7).toFixed(7);
+      const trustTx = new TransactionBuilder(acc, {
+        fee: '100000',
+        networkPassphrase: this.ctx.config.stellarNetworkPassphrase,
+      })
+        .addOperation(Operation.changeTrust({ asset: tusdc, source: sender.publicKey() }))
+        .addOperation(
+          Operation.payment({
+            destination: sender.publicKey(),
+            asset: tusdc,
+            amount: humanStr,
+            source: issuer.publicKey(),
+          }),
+        )
+        .setTimeout(60)
+        .build();
+      trustTx.sign(sender, issuer);
+      const sentTrust = await this.ctx.rpc.server.sendTransaction(trustTx);
+      for (let i = 0; i < 30; i++) {
+        const st = await this.ctx.rpc.server.getTransaction(sentTrust.hash);
+        if (st.status === rpc.Api.GetTransactionStatus.SUCCESS) break;
+        if (st.status === rpc.Api.GetTransactionStatus.FAILED) {
+          throw new BadRequestException('Failed to issue testnet tUSDC to sender');
+        }
+        await new Promise((r) => setTimeout(r, 1200));
+      }
+    }
+
+    const sac = new Contract(assetRow.sac_contract_id);
+    const senderAcc = await this.ctx.rpc.server.getAccount(sender.publicKey());
+    const built = new TransactionBuilder(senderAcc, {
+      fee: '100000',
+      networkPassphrase: this.ctx.config.stellarNetworkPassphrase,
+    })
+      .addOperation(
+        sac.call(
+          'transfer',
+          Address.fromString(sender.publicKey()).toScVal(),
+          Address.fromString(wAddress).toScVal(),
+          nativeToScVal(amount, { type: 'i128' }),
+        ) as xdr.Operation,
+      )
+      .setTimeout(60)
+      .build();
+
+    const prepared = await this.ctx.rpc.server.prepareTransaction(built);
+    prepared.sign(sender);
+    const sent = await this.ctx.rpc.server.sendTransaction(prepared);
+    let confirmedLedger = 0;
+    for (let i = 0; i < 35; i++) {
+      const tx = await this.ctx.rpc.server.getTransaction(sent.hash);
+      if (tx.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+        confirmedLedger = tx.ledger;
+        break;
+      }
+      if (tx.status === rpc.Api.GetTransactionStatus.FAILED) {
+        throw new BadRequestException(`Testnet deposit tx failed (${sent.hash})`);
+      }
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+
+    const ingestionStats = await this.ctx.ingestion.ingestVaultOnce(vault.id);
+    return {
+      txHash: sent.hash,
+      ledger: confirmedLedger,
+      assetCode,
+      amount: amount.toString(),
+      toAddress: wAddress,
+      ingestion: ingestionStats,
+    };
+  }
+}

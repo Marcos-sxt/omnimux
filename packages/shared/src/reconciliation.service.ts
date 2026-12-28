@@ -22,6 +22,19 @@ export interface ReconciliationResult {
   pauseTxHash?: string;
 }
 
+export interface ReconciliationOptions {
+  autoPauseOnDivergence?: boolean;
+  /**
+   * Defense against 1-stroop griefing DoS:
+   * Negative divergence (onChain < ledger: missing funds / drain / clawback) ALWAYS pauses immediately.
+   * Positive divergence (onChain > ledger: unindexed deposit) only pauses if `pauseOnPositiveDivergence`
+   * is explicitly enabled (and after optional `reingestBeforePause` double-check still confirms divergence).
+   */
+  pauseOnPositiveDivergence?: boolean;
+  reingestBeforePause?: () => Promise<unknown>;
+  guardianSecret?: string;
+}
+
 export class ReconciliationService {
   constructor(
     private readonly db: Database,
@@ -31,10 +44,7 @@ export class ReconciliationService {
 
   async runForVault(
     vaultId: string,
-    options: {
-      autoPauseOnDivergence?: boolean;
-      guardianSecret?: string;
-    } = {},
+    options: ReconciliationOptions = {},
   ): Promise<ReconciliationResult[]> {
     const vaultRes = await this.db.query<{
       id: string;
@@ -57,26 +67,45 @@ export class ReconciliationService {
     const results: ReconciliationResult[] = [];
 
     for (const asset of assetsRes.rows) {
-      const onChain = await this.rpc.getSacBalance(asset.sac_contract_id, vault.contract_id);
-
-      const snapshot = await this.db.withTransaction(async (client) => {
+      let onChain = await this.rpc.getSacBalance(asset.sac_contract_id, vault.contract_id);
+      let snapshot = await this.db.withTransaction(async (client) => {
         return this.ledger.getVaultAccountingSummary(vault.id, asset.id, client);
       }, 'REPEATABLE READ');
 
-      const divergence = onChain.balance - snapshot.vaultAssetBalance;
-      const isDivergent = divergence !== 0n || !snapshot.balanced;
+      let divergence = onChain.balance - snapshot.vaultAssetBalance;
+
+      // Double-check confirmation: if positive surplus appears (deposit landed between ingest & check),
+      // re-ingest once and re-verify before raising an alert or pausing!
+      if (divergence > 0n && options.reingestBeforePause) {
+        await options.reingestBeforePause();
+        onChain = await this.rpc.getSacBalance(asset.sac_contract_id, vault.contract_id);
+        snapshot = await this.db.withTransaction(async (client) => {
+          return this.ledger.getVaultAccountingSummary(vault.id, asset.id, client);
+        }, 'REPEATABLE READ');
+        divergence = onChain.balance - snapshot.vaultAssetBalance;
+      }
+
+      const isNegativeShortfall = divergence < 0n || !snapshot.balanced;
+      const isPositiveSurplus = divergence > 0n;
+      const isDivergent = isNegativeShortfall || isPositiveSurplus;
       const status: 'OK' | 'DIVERGENCE_DETECTED' = isDivergent ? 'DIVERGENCE_DETECTED' : 'OK';
+
+      const shouldAutoPause =
+        Boolean(options.autoPauseOnDivergence) &&
+        Boolean(options.guardianSecret) &&
+        !vault.is_paused &&
+        (isNegativeShortfall || (isPositiveSurplus && Boolean(options.pauseOnPositiveDivergence)));
 
       let actionTaken: 'NONE' | 'ALERT_OPENED' | 'VAULT_PAUSED' = isDivergent
         ? 'ALERT_OPENED'
         : 'NONE';
       let pauseTxHash: string | undefined;
 
-      if (isDivergent && options.autoPauseOnDivergence && options.guardianSecret && !vault.is_paused) {
+      if (shouldAutoPause && options.guardianSecret) {
         const pauseTx = await this.rpc.submitVaultPause({
           vaultContractId: vault.contract_id,
           callerSecret: options.guardianSecret,
-          reasonCode: 'RECON_DIV',
+          reasonCode: isNegativeShortfall ? 'SHORTFALL' : 'RECON_DIV',
         });
         pauseTxHash = pauseTx.txHash;
         actionTaken = 'VAULT_PAUSED';
@@ -107,14 +136,16 @@ export class ReconciliationService {
       const runId = runRes.rows[0].id;
 
       if (isDivergent) {
-        const msg = `Divergence detected for ${asset.code} at ledger ${onChain.ledger}: onChain=${onChain.balance.toString()}, ledgerAsset=${snapshot.vaultAssetBalance.toString()}, divergence=${divergence.toString()}, balanced=${snapshot.balanced}, action=${actionTaken}${pauseTxHash ? ` (pauseTx=${pauseTxHash})` : ''}`;
+        const severity = isNegativeShortfall ? 'CRITICAL' : 'WARNING';
+        const kind = isNegativeShortfall ? 'SHORTFALL' : 'UNINDEXED_SURPLUS';
+        const msg = `${kind} detected for ${asset.code} at ledger ${onChain.ledger}: onChain=${onChain.balance.toString()}, ledgerAsset=${snapshot.vaultAssetBalance.toString()}, divergence=${divergence.toString()}, balanced=${snapshot.balanced}, action=${actionTaken}${pauseTxHash ? ` (pauseTx=${pauseTxHash})` : ''}`;
         await this.db.query(
           `INSERT INTO reconciliation_alerts (
              reconciliation_run_id, vault_id, asset_id, severity, message, status
-           ) VALUES ($1, $2, $3, 'CRITICAL', $4, 'OPEN')`,
-          [runId, vault.id, asset.id, msg],
+           ) VALUES ($1, $2, $3, $4, $5, 'OPEN')`,
+          [runId, vault.id, asset.id, severity, msg],
         );
-        console.log(formatJsonLog('WARN', 'reconciliation_divergence_detected', { runId, msg }));
+        console.log(formatJsonLog('WARN', 'reconciliation_divergence_detected', { runId, severity, msg }));
       } else {
         console.log(
           formatJsonLog('INFO', 'reconciliation_ok', {
@@ -165,4 +196,3 @@ export class ReconciliationService {
     return res.rows;
   }
 }
-

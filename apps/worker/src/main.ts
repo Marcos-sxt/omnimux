@@ -78,9 +78,14 @@ async function main() {
           await withdrawals.reconcilePendingWithdrawals();
 
           const now = Date.now();
-          if (!args.skipReconcile && (args.once || now - lastReconcileAt >= config.reconcileIntervalMs)) {
+          if (
+            !args.skipReconcile &&
+            (args.once || now - lastReconcileAt >= config.reconcileIntervalMs)
+          ) {
             await reconciliation.runForVault(vault.id, {
               autoPauseOnDivergence: config.autoPauseOnDivergence,
+              pauseOnPositiveDivergence: false, // DoS-safe: positive surplus re-ingests instead of pausing
+              reingestBeforePause: () => ingestion.ingestVaultOnce(vault.id),
               guardianSecret: config.vaultGuardianSecret,
             });
             lastReconcileAt = now;
@@ -109,4 +114,3 @@ main().catch((err) => {
   console.error(err);
   process.exit(1);
 });
-

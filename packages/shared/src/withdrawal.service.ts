@@ -18,6 +18,8 @@ export interface CreateWithdrawalInput {
   idempotencyKey: string;
   operatorSecret: string;
   validTtlLedgers?: number;
+  /** Optional ML-DSA-44 post-quantum seed for Tier-2 dual-control payouts above hot cap */
+  pqSeedHex?: string;
 }
 
 export interface WithdrawalRecord {
@@ -38,7 +40,7 @@ export interface WithdrawalRecord {
   updatedAt: Date;
 }
 
-function mapWithdrawalRow(r: {
+interface WithdrawalDbRow {
   id: string;
   vault_id: string;
   asset_id: string;
@@ -54,7 +56,9 @@ function mapWithdrawalRow(r: {
   failure_message: string | null;
   created_at: Date;
   updated_at: Date;
-}): WithdrawalRecord {
+}
+
+function mapWithdrawalRow(r: WithdrawalDbRow): WithdrawalRecord {
   return {
     id: r.id,
     vaultId: r.vault_id,
@@ -82,7 +86,7 @@ export class WithdrawalService {
   ) {}
 
   async getById(withdrawalId: string): Promise<WithdrawalRecord | null> {
-    const res = await this.db.query(
+    const res = await this.db.query<WithdrawalDbRow>(
       `SELECT id, vault_id, asset_id, beneficiary_id, idempotency_key, request_id_hex,
               destination_address, amount::text, valid_until_ledger::text, status,
               tx_hash, failure_code, failure_message, created_at, updated_at
@@ -90,13 +94,9 @@ export class WithdrawalService {
        WHERE id = $1`,
       [withdrawalId],
     );
-    return res.rows[0] ? mapWithdrawalRow(res.rows[0] as never) : null;
+    return res.rows[0] ? mapWithdrawalRow(res.rows[0]) : null;
   }
 
-  /**
-   * Step 1: Reserve funds atomically (ACID). Separated from submission so callers & tests
-   * can verify concurrent reservation safety directly.
-   */
   async reserveWithdrawal(input: {
     vaultId: string;
     assetCode: string;
@@ -121,7 +121,7 @@ export class WithdrawalService {
     const requestIdHex = deriveRequestIdHex(input.vaultId, input.idempotencyKey);
 
     return this.db.withTransaction(async (client) => {
-      const existing = await client.query(
+      const existing = await client.query<WithdrawalDbRow>(
         `SELECT id, vault_id, asset_id, beneficiary_id, idempotency_key, request_id_hex,
                 destination_address, amount::text, valid_until_ledger::text, status,
                 tx_hash, failure_code, failure_message, created_at, updated_at
@@ -131,7 +131,7 @@ export class WithdrawalService {
       );
       if (existing.rows[0]) {
         return {
-          withdrawal: mapWithdrawalRow(existing.rows[0] as never),
+          withdrawal: mapWithdrawalRow(existing.rows[0]),
           created: false,
         };
       }
@@ -153,7 +153,7 @@ export class WithdrawalService {
         throw new Error(`Beneficiary ${input.beneficiaryId} not found in vault ${input.vaultId}`);
       }
 
-      const inserted = await client.query(
+      const inserted = await client.query<WithdrawalDbRow>(
         `INSERT INTO withdrawal_requests (
            vault_id, asset_id, beneficiary_id, idempotency_key, request_id_hex,
            destination_address, amount, status
@@ -171,9 +171,8 @@ export class WithdrawalService {
           amount.toString(),
         ],
       );
-      const row = mapWithdrawalRow(inserted.rows[0] as never);
+      const row = mapWithdrawalRow(inserted.rows[0]);
 
-      // Move balance from BENEFICIARY_AVAILABLE -> BENEFICIARY_RESERVED with row-level FOR UPDATE lock
       await this.ledger.postEntryInTx(client, {
         vaultId: input.vaultId,
         assetId: asset.id,
@@ -235,15 +234,26 @@ export class WithdrawalService {
       [validUntilLedger, withdrawal.id],
     );
 
-    const submitRes = await this.rpc.submitVaultPayout({
-      vaultContractId: meta.contract_id,
-      operatorSecret: input.operatorSecret,
-      requestIdHex: withdrawal.requestIdHex,
-      sacContractId: meta.sac_contract_id,
-      destinationAddress: withdrawal.destinationAddress,
-      amount: BigInt(withdrawal.amount),
-      validUntilLedger,
-    });
+    const submitRes = input.pqSeedHex
+      ? await this.rpc.submitVaultPayoutPq({
+          vaultContractId: meta.contract_id,
+          operatorSecret: input.operatorSecret,
+          requestIdHex: withdrawal.requestIdHex,
+          sacContractId: meta.sac_contract_id,
+          destinationAddress: withdrawal.destinationAddress,
+          amount: BigInt(withdrawal.amount),
+          validUntilLedger,
+          pqSeedHex: input.pqSeedHex,
+        })
+      : await this.rpc.submitVaultPayout({
+          vaultContractId: meta.contract_id,
+          operatorSecret: input.operatorSecret,
+          requestIdHex: withdrawal.requestIdHex,
+          sacContractId: meta.sac_contract_id,
+          destinationAddress: withdrawal.destinationAddress,
+          amount: BigInt(withdrawal.amount),
+          validUntilLedger,
+        });
 
     if (submitRes.outcome === 'CONFIRMED') {
       return this.finalizeConfirmed(withdrawal.id, submitRes.txHash ?? null);
@@ -258,8 +268,7 @@ export class WithdrawalService {
       );
     }
 
-    // UNCERTAIN outcome — DO NOT release funds yet! Mark for on-chain reconciliation.
-    const uncertainRes = await this.db.query(
+    const uncertainRes = await this.db.query<WithdrawalDbRow>(
       `UPDATE withdrawal_requests
        SET status = 'UNCERTAIN_RECONCILING',
            tx_hash = COALESCE($1, tx_hash),
@@ -284,7 +293,7 @@ export class WithdrawalService {
         txHash: submitRes.txHash,
       }),
     );
-    return mapWithdrawalRow(uncertainRes.rows[0] as never);
+    return mapWithdrawalRow(uncertainRes.rows[0]);
   }
 
   async finalizeConfirmed(
@@ -292,7 +301,7 @@ export class WithdrawalService {
     txHash: string | null,
   ): Promise<WithdrawalRecord> {
     return this.db.withTransaction(async (client) => {
-      const res = await client.query(
+      const res = await client.query<WithdrawalDbRow>(
         `SELECT id, vault_id, asset_id, beneficiary_id, idempotency_key, request_id_hex,
                 destination_address, amount::text, valid_until_ledger::text, status,
                 tx_hash, failure_code, failure_message, created_at, updated_at
@@ -301,7 +310,7 @@ export class WithdrawalService {
          FOR UPDATE`,
         [withdrawalId],
       );
-      const row = mapWithdrawalRow(res.rows[0] as never);
+      const row = mapWithdrawalRow(res.rows[0]);
       if (row.status === 'CONFIRMED' || row.status === 'FAILED_RELEASED') {
         return row;
       }
@@ -330,7 +339,7 @@ export class WithdrawalService {
         ],
       });
 
-      const updated = await client.query(
+      const updated = await client.query<WithdrawalDbRow>(
         `UPDATE withdrawal_requests
          SET status = 'CONFIRMED',
              tx_hash = COALESCE($1, tx_hash),
@@ -343,7 +352,7 @@ export class WithdrawalService {
                    tx_hash, failure_code, failure_message, created_at, updated_at`,
         [txHash, row.id],
       );
-      return mapWithdrawalRow(updated.rows[0] as never);
+      return mapWithdrawalRow(updated.rows[0]);
     });
   }
 
@@ -354,7 +363,7 @@ export class WithdrawalService {
     failureMessage: string,
   ): Promise<WithdrawalRecord> {
     return this.db.withTransaction(async (client) => {
-      const res = await client.query(
+      const res = await client.query<WithdrawalDbRow>(
         `SELECT id, vault_id, asset_id, beneficiary_id, idempotency_key, request_id_hex,
                 destination_address, amount::text, valid_until_ledger::text, status,
                 tx_hash, failure_code, failure_message, created_at, updated_at
@@ -363,7 +372,7 @@ export class WithdrawalService {
          FOR UPDATE`,
         [withdrawalId],
       );
-      const row = mapWithdrawalRow(res.rows[0] as never);
+      const row = mapWithdrawalRow(res.rows[0]);
       if (row.status === 'CONFIRMED' || row.status === 'FAILED_RELEASED') {
         return row;
       }
@@ -393,7 +402,7 @@ export class WithdrawalService {
         ],
       });
 
-      const updated = await client.query(
+      const updated = await client.query<WithdrawalDbRow>(
         `UPDATE withdrawal_requests
          SET status = 'FAILED_RELEASED',
              tx_hash = COALESCE($1, tx_hash),
@@ -406,14 +415,10 @@ export class WithdrawalService {
                    tx_hash, failure_code, failure_message, created_at, updated_at`,
         [txHash, failureCode, failureMessage, row.id],
       );
-      return mapWithdrawalRow(updated.rows[0] as never);
+      return mapWithdrawalRow(updated.rows[0]);
     });
   }
 
-  /**
-   * Reconciles SUBMITTED and UNCERTAIN_RECONCILING withdrawals against on-chain evidence.
-   * Only releases a reservation if `is_request_used == false` AND (tx FAILED or expired).
-   */
   async reconcilePendingWithdrawals(): Promise<{
     checked: number;
     confirmed: number;
@@ -448,7 +453,6 @@ export class WithdrawalService {
     const latestLedger = await this.rpc.getLatestLedger();
 
     for (const row of res.rows) {
-      // 1. Check transaction hash if available
       if (row.tx_hash) {
         const txStatus = await this.rpc.getTransactionStatus(row.tx_hash);
         if (txStatus.status === 'SUCCESS') {
@@ -474,7 +478,6 @@ export class WithdrawalService {
         }
       }
 
-      // 2. Check contract replay guard directly
       const used = await this.rpc.isRequestUsed(row.contract_id, row.request_id_hex);
       if (used) {
         await this.finalizeConfirmed(row.id, row.tx_hash);
@@ -482,7 +485,6 @@ export class WithdrawalService {
         continue;
       }
 
-      // 3. Only release if request is definitively expired on-chain
       const validUntil = row.valid_until_ledger ? Number(row.valid_until_ledger) : null;
       if (validUntil !== null && latestLedger > validUntil) {
         await this.finalizeFailedRelease(
@@ -500,4 +502,3 @@ export class WithdrawalService {
     return summary;
   }
 }
-

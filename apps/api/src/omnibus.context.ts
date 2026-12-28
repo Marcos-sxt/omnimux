@@ -45,6 +45,8 @@ export class OmnibusContext implements OnModuleDestroy {
       admin_address: string;
       operator_address: string;
       guardian_address: string;
+      cold_wallet_address: string | null;
+      pq_treasury_pubkey_hex: string | null;
       next_muxed_id: string;
       is_paused: boolean;
       created_at: Date;

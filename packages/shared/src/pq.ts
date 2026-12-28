@@ -1,0 +1,108 @@
+import { randomBytes } from 'node:crypto';
+import { ml_dsa44 } from '@noble/post-quantum/ml-dsa.js';
+import { Address } from '@stellar/stellar-sdk';
+
+export const PQ_CONTEXT = new Uint8Array(Buffer.from('omnimux:v1:p30', 'utf8'));
+const TAG_TIER2_PAYOUT = Buffer.from('OMNIMUX_T2_PAYOUT', 'utf8');
+const TAG_PQ_UNPAUSE = Buffer.from('OMNIMUX_PQ_UNPAUSE', 'utf8');
+
+export interface PqKeypair {
+  seedHex: string;
+  publicKey: Uint8Array; // 1312 bytes (FIPS 204 ML-DSA-44)
+  secretKey: Uint8Array; // 2560 bytes
+  publicKeyHex: string;
+}
+
+export function generatePqTreasuryKeypair(seedHex?: string): PqKeypair {
+  const seed = seedHex ? Buffer.from(seedHex, 'hex') : randomBytes(32);
+  if (seed.length !== 32) {
+    throw new Error(`ML-DSA-44 seed must be 32 bytes (64 hex chars), got ${seed.length}`);
+  }
+  const { publicKey, secretKey } = ml_dsa44.keygen(new Uint8Array(seed));
+  return {
+    seedHex: seed.toString('hex'),
+    publicKey,
+    secretKey,
+    publicKeyHex: Buffer.from(publicKey).toString('hex'),
+  };
+}
+
+function encodeSignedI128BE(value: bigint): Buffer {
+  const buf = Buffer.alloc(16);
+  const unsigned = value < 0n ? (1n << 128n) + value : value;
+  buf.writeBigUInt64BE(unsigned >> 64n, 0);
+  buf.writeBigUInt64BE(unsigned & 0xffffffffffffffffn, 8);
+  return buf;
+}
+
+function encodeU32BE(value: number): Buffer {
+  const buf = Buffer.alloc(4);
+  buf.writeUInt32BE(value >>> 0, 0);
+  return buf;
+}
+
+export function buildTier2PayoutMessage(params: {
+  vaultContractId: string;
+  requestIdHex: string;
+  sacContractId: string;
+  destinationAddress: string;
+  amount: bigint;
+  validUntilLedger: number;
+}): Uint8Array {
+  const reqBytes = Buffer.from(params.requestIdHex, 'hex');
+  if (reqBytes.length !== 32) {
+    throw new Error('requestIdHex must be 32 bytes');
+  }
+  const chunks = [
+    TAG_TIER2_PAYOUT,
+    Address.fromString(params.vaultContractId).toScVal().toXDR(),
+    reqBytes,
+    Address.fromString(params.sacContractId).toScVal().toXDR(),
+    Address.fromString(params.destinationAddress).toScVal().toXDR(),
+    encodeSignedI128BE(params.amount),
+    encodeU32BE(params.validUntilLedger),
+  ];
+  return new Uint8Array(Buffer.concat(chunks));
+}
+
+export function buildPqUnpauseMessage(params: {
+  vaultContractId: string;
+  nonceHex: string;
+  validUntilLedger: number;
+}): Uint8Array {
+  const nonceBytes = Buffer.from(params.nonceHex, 'hex');
+  if (nonceBytes.length !== 32) {
+    throw new Error('nonceHex must be 32 bytes');
+  }
+  const chunks = [
+    TAG_PQ_UNPAUSE,
+    Address.fromString(params.vaultContractId).toScVal().toXDR(),
+    nonceBytes,
+    encodeU32BE(params.validUntilLedger),
+  ];
+  return new Uint8Array(Buffer.concat(chunks));
+}
+
+export function signTier2PayoutPq(
+  params: Parameters<typeof buildTier2PayoutMessage>[0] & { pqSeedHex: string },
+): Uint8Array {
+  const kp = generatePqTreasuryKeypair(params.pqSeedHex);
+  const msg = buildTier2PayoutMessage(params);
+  return ml_dsa44.sign(msg, kp.secretKey, { context: PQ_CONTEXT });
+}
+
+export function signPqUnpause(
+  params: Parameters<typeof buildPqUnpauseMessage>[0] & { pqSeedHex: string },
+): Uint8Array {
+  const kp = generatePqTreasuryKeypair(params.pqSeedHex);
+  const msg = buildPqUnpauseMessage(params);
+  return ml_dsa44.sign(msg, kp.secretKey, { context: PQ_CONTEXT });
+}
+
+export function verifyPqSignature(
+  signature: Uint8Array,
+  message: Uint8Array,
+  publicKey: Uint8Array,
+): boolean {
+  return ml_dsa44.verify(signature, message, publicKey, { context: PQ_CONTEXT });
+}

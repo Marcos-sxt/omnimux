@@ -126,23 +126,26 @@ pub struct VaultConfig {
     pub operator: Address,
     pub guardian: Address,
     pub paused: bool,
-    pub max_request_ttl_ledgers: u32, // ex.: 720 (~1 hora com ledger ~5s)
+    pub max_request_ttl_ledgers: u32, // <= MAX_REQUEST_TTL_CAP (17_280 ledgers)
+    pub cold_wallet: Option<Address>,
+    pub has_pq_treasury_key: bool,
 }
 
 #[contracttype]
 #[derive(Clone)]
 pub struct AssetPolicy {
     pub enabled: bool,
-    pub max_payout_per_tx: i128,
-    pub max_payout_per_window: i128, // 0 = sem limite de janela (não recomendado)
-    pub window_seconds: u64,         // ex.: 3600 (1h) ou 86400 (24h)
+    pub max_payout_per_tx: i128,       // Tier-1 hot cap
+    pub max_tier2_payout_per_tx: i128, // Tier-2 ML-DSA-44 dual-control cap
+    pub max_payout_per_window: i128,   // Fixed tumbling window velocity cap
+    pub window_seconds: u64,           // ex.: 3600 (1h) ou 86400 (24h)
 }
 ```
 
 #### Proteção anti-replay sem crescimento infinito de estado
 
 Para evitar o problema de arquivamento em `Persistent` storage e crescimento ilimitado de aluguel:
-1. Toda chamada `payout` exige `request_id: BytesN<32>` e `valid_until_ledger: u32`.
+1. Toda chamada `payout` / `payout_pq_approved` / `sweep_to_cold` exige `request_id: BytesN<32>` e `valid_until_ledger: u32`.
 2. O contrato valida:
    - `current_ledger <= valid_until_ledger` (senão retorna `RequestExpired`);
    - `valid_until_ledger <= current_ledger + config.max_request_ttl_ledgers` (senão retorna `RequestTtlTooLong`).
@@ -156,39 +159,44 @@ Para evitar o problema de arquivamento em `Persistent` storage e crescimento ili
 
 #### Velocity Cap por Janela de Tempo
 
-- Bucket calculado por `bucket = env.ledger().timestamp() / policy.window_seconds`.
-- Chave `DataKey::WindowSpent(asset, bucket)` em **Temporary storage** com TTL suficiente para cobrir `window_seconds` inteiro em ledgers (`ceil(window_seconds / 4) + 120` ledgers de margem).
+- Bucket fixo (*tumbling window*) calculado por `bucket = env.ledger().timestamp() / policy.window_seconds`.
+- Chave `DataKey::WindowSpent(asset, bucket)` em **Temporary storage** com TTL conservador para ledgers rápidos do Protocol 28/30 (`ceil(window_seconds / 2) + 240` ledgers).
 - Antes de transferir: `new_spent = current_spent.checked_add(amount)` e valida `new_spent <= policy.max_payout_per_window`.
 
-### 3.3 Interface Pública do Contrato
+### 3.3 Interface Pública do Contrato (Protocol 30)
 
 ```rust
 pub trait OmnibusVaultTrait {
-    /// Inicializa o contrato uma única vez.
-    fn initialize(
+    /// Construtor atômico Protocol 30 (elimina front-running de inicialização).
+    fn __constructor(
         env: Env,
         admin: Address,
         operator: Address,
         guardian: Address,
         max_request_ttl_ledgers: u32,
+        cold_wallet: Option<Address>,
+        pq_treasury_pubkey: Option<BytesN<1312>>,
     ) -> Result<(), VaultError>;
 
-    /// Habilita ou atualiza política de um ativo SAC. Requer auth de admin.
+    /// Habilita ou atualiza política de um ativo SAC (Tier-1, Tier-2 ML-DSA-44 e janela). Requer auth de admin.
     fn configure_asset(
         env: Env,
         asset: Address,
         enabled: bool,
         max_payout_per_tx: i128,
+        max_tier2_payout_per_tx: i128,
         max_payout_per_window: i128,
         window_seconds: u64,
     ) -> Result<(), VaultError>;
 
     /// Atualiza operator ou guardian. Requer auth de admin.
-    fn set_roles(
-        env: Env,
-        operator: Address,
-        guardian: Address,
-    ) -> Result<(), VaultError>;
+    fn set_roles(env: Env, operator: Address, guardian: Address) -> Result<(), VaultError>;
+
+    /// Atualiza carteira fria allowlisted. Requer auth de admin.
+    fn set_cold_wallet(env: Env, cold_wallet: Option<Address>) -> Result<(), VaultError>;
+
+    /// Registra/rotaciona chave pública FIPS 204 ML-DSA-44 (1.312 bytes). Requer auth de admin.
+    fn set_pq_treasury_key(env: Env, pq_pubkey: BytesN<1312>) -> Result<(), VaultError>;
 
     /// Ativa circuit breaker. Aceita auth de admin OU guardian.
     fn pause(env: Env, caller: Address, reason_code: Symbol) -> Result<(), VaultError>;
@@ -196,12 +204,40 @@ pub trait OmnibusVaultTrait {
     /// Remove circuit breaker. Requer auth exclusiva de admin.
     fn unpause(env: Env) -> Result<(), VaultError>;
 
-    /// Executa saque do vault para `to`. Requer auth de operator.
+    /// Recuperação pós-quântica com assinatura ML-DSA-44 vinculada a network_id() + nonce + valid_until_ledger.
+    fn unpause_pq(
+        env: Env,
+        nonce: BytesN<32>,
+        valid_until_ledger: u32,
+        pq_signature: BytesN<2420>,
+    ) -> Result<(), VaultError>;
+
+    /// Executa saque Tier-1 do vault para `to`. Requer auth de operator.
     fn payout(
         env: Env,
         request_id: BytesN<32>,
         asset: Address,
         to: Address,
+        amount: i128,
+        valid_until_ledger: u32,
+    ) -> Result<(), VaultError>;
+
+    /// Executa saque Tier-2 acima do teto hot com dupla aprovação: auth de operator + ML-DSA-44 (com network_id()).
+    fn payout_pq_approved(
+        env: Env,
+        request_id: BytesN<32>,
+        asset: Address,
+        to: Address,
+        amount: i128,
+        valid_until_ledger: u32,
+        pq_signature: BytesN<2420>,
+    ) -> Result<(), VaultError>;
+
+    /// Transfere liquidez excedente exclusivamente para a cold_wallet allowlisted. Requer auth de operator.
+    fn sweep_to_cold(
+        env: Env,
+        request_id: BytesN<32>,
+        asset: Address,
         amount: i128,
         valid_until_ledger: u32,
     ) -> Result<(), VaultError>;

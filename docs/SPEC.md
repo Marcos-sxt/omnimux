@@ -138,6 +138,7 @@ pub struct AssetPolicy {
     pub max_payout_per_tx: i128,       // Tier-1 hot cap
     pub max_tier2_payout_per_tx: i128, // Tier-2 ML-DSA-44 dual-control cap
     pub max_payout_per_window: i128,   // Fixed tumbling window velocity cap
+    pub max_sweep_per_window: i128,    // Fixed tumbling window cold-sweep cap (0 = sweep disabled)
     pub window_seconds: u64,           // ex.: 3600 (1h) ou 86400 (24h)
 }
 ```

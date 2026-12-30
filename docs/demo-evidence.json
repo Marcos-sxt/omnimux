@@ -1,62 +1,62 @@
 {
   "project": "OmniMux",
   "protocol": "Stellar Protocol 30 (Bell) — CAP-84 + ML-DSA-44 Post-Quantum",
-  "executedAt": "2026-12-28T20:49:38.810Z",
+  "executedAt": "2026-12-30T02:03:23.348Z",
   "network": "testnet",
-  "vaultContractId": "CA7ZZPTBXAY3OHZZRXZ4HGRC7TI5P3H4SXDMYWEPBXR3YBVBWZ4TR7X3",
+  "vaultContractId": "CCGDI2FRMFGFESIZYPYPTDLSYNJRAMSCZ7XJ5YHAGBAAILCCF4BSLQZD",
   "sacContractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
-  "tusdcSacContractId": "CCKN5QOWKLMQXC6TRSNZE72WRXH3PSF5P3GYVZ3AST4KSZ5ZNJC7FOWD",
-  "coldWalletAddress": "GAXALITFSUWKOLHB22L6U7NHZSQA7MOVVLIN7QJMWXJB33UACR6VI5LH",
+  "tusdcSacContractId": "CA326WL6DO6FUC3VE64B5OVE7FB2MN37CIPNGRE5GDBHRF22BF3CAPMU",
+  "coldWalletAddress": "GB3SVL5GGJ2UDONZPMLCFSXFUWX5WMQAFFEY4QEDFAY7ZUEB2C5E3K4P",
   "beneficiaries": {
     "alice": {
-      "id": "f2210890-566c-415a-a180-627f04b55389",
+      "id": "a7353e0a-e386-4c5e-b620-3541eb5c4f16",
       "muxedId": "1001",
-      "wAddress": "WA7ZZPTBXAY3OHZZRXZ4HGRC7TI5P3H4SXDMYWEPBXR3YBVBWZ4TQAAAAAAAAAAD5HESU",
-      "baseContractId": "CA7ZZPTBXAY3OHZZRXZ4HGRC7TI5P3H4SXDMYWEPBXR3YBVBWZ4TR7X3",
+      "wAddress": "WCGDI2FRMFGFESIZYPYPTDLSYNJRAMSCZ7XJ5YHAGBAAILCCF4BSKAAAAAAAAAAD5FY3C",
+      "baseContractId": "CCGDI2FRMFGFESIZYPYPTDLSYNJRAMSCZ7XJ5YHAGBAAILCCF4BSLQZD",
       "status": "ACTIVE"
     },
     "bruno": {
-      "id": "a410e745-b9b6-45d4-bbe7-dfe1c49125de",
+      "id": "f829c83d-e339-4207-8326-5314276caf60",
       "muxedId": "1002",
-      "wAddress": "WA7ZZPTBXAY3OHZZRXZ4HGRC7TI5P3H4SXDMYWEPBXR3YBVBWZ4TQAAAAAAAAAAD5KVBU",
-      "baseContractId": "CA7ZZPTBXAY3OHZZRXZ4HGRC7TI5P3H4SXDMYWEPBXR3YBVBWZ4TR7X3",
+      "wAddress": "WCGDI2FRMFGFESIZYPYPTDLSYNJRAMSCZ7XJ5YHAGBAAILCCF4BSKAAAAAAAAAAD5IJIC",
+      "baseContractId": "CCGDI2FRMFGFESIZYPYPTDLSYNJRAMSCZ7XJ5YHAGBAAILCCF4BSLQZD",
       "status": "ACTIVE"
     },
     "carla": {
-      "id": "fe2b91f9-f9a1-40e9-b7b0-753c9a9619ab",
+      "id": "32bbeec3-a0d2-4508-a9eb-1148e65c84f6",
       "muxedId": "1003",
-      "wAddress": "WA7ZZPTBXAY3OHZZRXZ4HGRC7TI5P3H4SXDMYWEPBXR3YBVBWZ4TQAAAAAAAAAAD5OFQU",
-      "baseContractId": "CA7ZZPTBXAY3OHZZRXZ4HGRC7TI5P3H4SXDMYWEPBXR3YBVBWZ4TR7X3",
+      "wAddress": "WCGDI2FRMFGFESIZYPYPTDLSYNJRAMSCZ7XJ5YHAGBAAILCCF4BSKAAAAAAAAAAD5MZZC",
+      "baseContractId": "CCGDI2FRMFGFESIZYPYPTDLSYNJRAMSCZ7XJ5YHAGBAAILCCF4BSLQZD",
       "status": "ACTIVE"
     }
   },
   "deposits": {
     "txDepAliceXlm": {
-      "txHash": "786b80c337e08b71775f583b99cf1953fc8f117024d953e1dd1a91fe89d4d53a",
-      "ledger": 6493465
+      "txHash": "675ae776abf438baedb7371dd1bbce8abe5b24e5094421fb87439b686c5bec3a",
+      "ledger": 6514510
     },
     "txDepAliceTusdc": {
-      "txHash": "87f815e1228455697de72de255a45b00cb70adfd5f1ca80ebc071346837e955a",
-      "ledger": 6493470
+      "txHash": "637368f77e2daa5e3daa35e80639737e664dde469ff3fbfb8976e5d5926bb707",
+      "ledger": 6514515
     },
     "txDepBrunoXlm": {
-      "txHash": "a0e9535985e18cc8a71d0ec1dad8328e6f4d68d351d0466eefe99e5486918def",
-      "ledger": 6493466
+      "txHash": "b37be60817ed536e4cdf116a5394f4f5bbcbb34e47e12aa98e41c40494c72a6b",
+      "ledger": 6514511
     },
     "txDepCarlaXlm": {
-      "txHash": "1cda3b1611c537c21483e089c8d10091f13e87a6738713a8b48254c6a32dea23",
-      "ledger": 6493467
+      "txHash": "26857a8e1fc5639251c8d8d4267a487b844b7b1af7599b94d9e5f15116ce3f66",
+      "ledger": 6514512
     },
     "txDepUnassigned": {
-      "txHash": "ae25f92a66d8b6531cd78b15d77c8e77797f2973206d20be57d92ba426aa19a6",
-      "ledger": 6493468
+      "txHash": "b071bcd8c10d091e265de10fc799c703939b5236b83984a1005d62e61134fb2f",
+      "ledger": 6514513
     }
   },
   "ingestion": {
     "ingestPass1": {
-      "vaultId": "fc35e8f2-c62b-4dfd-a9de-a3f9cd920288",
-      "startLedger": 6493464,
-      "endLedger": 6493470,
+      "vaultId": "c1186885-e86b-40f8-a1e7-15215b456189",
+      "startLedger": 6514509,
+      "endLedger": 6514515,
       "eventsFetched": 5,
       "creditedCount": 4,
       "unassignedCount": 1,
@@ -66,9 +66,9 @@
       "truncatedByPageCap": false
     },
     "ingestReplay": {
-      "vaultId": "fc35e8f2-c62b-4dfd-a9de-a3f9cd920288",
-      "startLedger": 6493465,
-      "endLedger": 6493470,
+      "vaultId": "c1186885-e86b-40f8-a1e7-15215b456189",
+      "startLedger": 6514510,
+      "endLedger": 6514515,
       "eventsFetched": 5,
       "creditedCount": 0,
       "unassignedCount": 0,
@@ -80,11 +80,11 @@
   },
   "reconHealthy": [
     {
-      "runId": "4d2f3fa5-dfc9-4e52-ac1d-3739a70a57d3",
-      "vaultId": "fc35e8f2-c62b-4dfd-a9de-a3f9cd920288",
-      "assetId": "1a81d87d-9250-43d4-910f-11520b596978",
+      "runId": "68dd4d04-6c18-4ffe-a32d-24cb21b86ea7",
+      "vaultId": "c1186885-e86b-40f8-a1e7-15215b456189",
+      "assetId": "d8eb54b7-cd57-4451-9652-db893ed4355f",
       "assetCode": "XLM",
-      "checkedAtLedger": 6493470,
+      "checkedAtLedger": 6514515,
       "onChainBalance": "2600000000",
       "ledgerAssetBalance": "2600000000",
       "ledgerLiabilitiesTotal": "2600000000",
@@ -97,11 +97,11 @@
       "actionTaken": "NONE"
     },
     {
-      "runId": "c93ce0de-9b5f-4bed-a8bb-caf993dcc83d",
-      "vaultId": "fc35e8f2-c62b-4dfd-a9de-a3f9cd920288",
-      "assetId": "e092b2cb-cd85-4af8-83c4-2b52352debca",
+      "runId": "2ddbb856-ccf4-4ed7-b909-a55312718d62",
+      "vaultId": "c1186885-e86b-40f8-a1e7-15215b456189",
+      "assetId": "36cbad45-7be5-4ae0-83cc-85342827e4d6",
       "assetCode": "tUSDC",
-      "checkedAtLedger": 6493470,
+      "checkedAtLedger": 6514515,
       "onChainBalance": "2500000000",
       "ledgerAssetBalance": "2500000000",
       "ledgerLiabilitiesTotal": "2500000000",
@@ -117,7 +117,7 @@
   "withdrawals": {
     "wdValidXlm": {
       "status": "CONFIRMED",
-      "txHash": "d17f743249ae203d8bd9311bfeb878fe9578e80e13b3801258b557af836196b4"
+      "txHash": "a1f0703ab8c3864c1bd4f5b0d7c1888d9211e52edaa10461a047482bfeeb04c8"
     },
     "wdOverTx": {
       "status": "FAILED_RELEASED",
@@ -125,11 +125,11 @@
     },
     "wdTier2Pq": {
       "status": "CONFIRMED",
-      "txHash": "4ef81d4303bd38c1f9e4ea3d8d138918a66c5d778f6a509c08cf269e591d608b"
+      "txHash": "beda1751cfe1ecf0a340dc83a3d33935ba3c0980b6f9b7111985a7972128953e"
     },
     "wdWindow1": {
       "status": "CONFIRMED",
-      "txHash": "dfa53b27e5c7d8e60b1f66a2bdf07ad619d784b0792d36578fa206a6cfe6dd34"
+      "txHash": "1aa7313484f682f54130e6a4defa52bcb7292d2763880a29b69432ec5c3d9977"
     },
     "wdOverWindow": {
       "status": "FAILED_RELEASED",
@@ -137,10 +137,10 @@
     },
     "wdValidTusdc": {
       "status": "CONFIRMED",
-      "txHash": "4ac3f8d9cec474cf5d0fa3dc58d19167a3583ded3f2304e621584c5b2d0f5f69"
+      "txHash": "1edcb0a5d7c4d8b3097cfcef9188eb6c89ea1655b6a0e795f312c6ad65f2b239"
     },
-    "coldSweepTxHash": "4310a48a455d77a96000542da6e521d5f48b90d0265c5879f5e47afad68b2fc2",
-    "coldReturnTxHash": "2341a39f09aae3fb671e567de3588f80e79e6635474cd8ad83c39f48f5841dfe",
+    "coldSweepTxHash": "80f783c096254bcb55ed1935a7027c28921d23bba086b618770ae6ae8b678def",
+    "coldReturnTxHash": "1dc4539d313700a32165400d6b50013d1dad90e7d11857686d1443d6ac50d3ab",
     "concurrency": {
       "reserved": 1,
       "rejected": 1
@@ -148,11 +148,11 @@
   },
   "circuitBreaker": {
     "reconDiv": {
-      "runId": "4382ad8c-c216-4cde-9a6b-18c1c9783256",
-      "vaultId": "fc35e8f2-c62b-4dfd-a9de-a3f9cd920288",
-      "assetId": "1a81d87d-9250-43d4-910f-11520b596978",
+      "runId": "c1a70ae7-b1c4-49f8-a352-ffd8ab87f220",
+      "vaultId": "c1186885-e86b-40f8-a1e7-15215b456189",
+      "assetId": "d8eb54b7-cd57-4451-9652-db893ed4355f",
       "assetCode": "XLM",
-      "checkedAtLedger": 6493475,
+      "checkedAtLedger": 6514520,
       "onChainBalance": "1050000000",
       "ledgerAssetBalance": "1150000000",
       "ledgerLiabilitiesTotal": "1150000000",
@@ -163,20 +163,20 @@
       "accountingBalanced": true,
       "status": "DIVERGENCE_DETECTED",
       "actionTaken": "VAULT_PAUSED",
-      "pauseTxHash": "1a3a8dd94327e66aea95fb6324f9bbcd49db538d21de3e03c392e22aa5477532"
+      "pauseTxHash": "ae0abde5d9b34da05862ca168c0c388ec0ea5edc89b28d2632ed47dbb8c5e620"
     },
     "wdWhilePaused": {
       "status": "FAILED_RELEASED",
       "failureCode": "VAULT_PAUSED"
     },
-    "pqUnpauseTxHash": "537daae03482dbd6bcfa4f66b18b8a80dbf14d19c6cada915171713ad79f2f91",
+    "pqUnpauseTxHash": "e23fb5b68224c1b1d4452f140637d1f890aa4783dd700ded440daee4bca44145",
     "reconFinal": [
       {
-        "runId": "ae57a89d-aecf-48cb-9872-05b5c516eeb7",
-        "vaultId": "fc35e8f2-c62b-4dfd-a9de-a3f9cd920288",
-        "assetId": "1a81d87d-9250-43d4-910f-11520b596978",
+        "runId": "110dc2af-02fe-4828-9307-706014c61f3b",
+        "vaultId": "c1186885-e86b-40f8-a1e7-15215b456189",
+        "assetId": "d8eb54b7-cd57-4451-9652-db893ed4355f",
         "assetCode": "XLM",
-        "checkedAtLedger": 6493478,
+        "checkedAtLedger": 6514523,
         "onChainBalance": "1150000000",
         "ledgerAssetBalance": "1150000000",
         "ledgerLiabilitiesTotal": "1150000000",
@@ -189,11 +189,11 @@
         "actionTaken": "NONE"
       },
       {
-        "runId": "a853d907-4d01-44e2-a47d-8ce97c3adbca",
-        "vaultId": "fc35e8f2-c62b-4dfd-a9de-a3f9cd920288",
-        "assetId": "e092b2cb-cd85-4af8-83c4-2b52352debca",
+        "runId": "cfbbd742-f158-40e7-9834-7f9d72ea3769",
+        "vaultId": "c1186885-e86b-40f8-a1e7-15215b456189",
+        "assetId": "36cbad45-7be5-4ae0-83cc-85342827e4d6",
         "assetCode": "tUSDC",
-        "checkedAtLedger": 6493478,
+        "checkedAtLedger": 6514523,
         "onChainBalance": "1000000000",
         "ledgerAssetBalance": "1000000000",
         "ledgerLiabilitiesTotal": "1000000000",
@@ -209,18 +209,18 @@
   },
   "benchmark": {
     "count": 1000000,
-    "baseContract": "CA7ZZPTBXAY3OHZZRXZ4HGRC7TI5P3H4SXDMYWEPBXR3YBVBWZ4TR7X3",
-    "elapsedMs": 1898,
-    "addressesPerSec": 526785,
+    "baseContract": "CCGDI2FRMFGFESIZYPYPTDLSYNJRAMSCZ7XJ5YHAGBAAILCCF4BSLQZD",
+    "elapsedMs": 1757,
+    "addressesPerSec": 569301,
     "onChainDeploymentsRequired": 1,
     "marginalOnChainCostXlm": "0",
-    "sampleFirst": "WA7ZZPTBXAY3OHZZRXZ4HGRC7TI5P3H4SXDMYWEPBXR3YBVBWZ4TQAAAAAAAAAAAAG6AG",
-    "sampleLast": "WA7ZZPTBXAY3OHZZRXZ4HGRC7TI5P3H4SXDMYWEPBXR3YBVBWZ4TQAAAAAAAAD2CIDDBY",
-    "sampleUint64Max": "WA7ZZPTBXAY3OHZZRXZ4HGRC7TI5P3H4SXDMYWEPBXR3YBVBWZ4TR77777777777756LK",
+    "sampleFirst": "WCGDI2FRMFGFESIZYPYPTDLSYNJRAMSCZ7XJ5YHAGBAAILCCF4BSKAAAAAAAAAAAAECJQ",
+    "sampleLast": "WCGDI2FRMFGFESIZYPYPTDLSYNJRAMSCZ7XJ5YHAGBAAILCCF4BSKAAAAAAAAD2CIB7IO",
+    "sampleUint64Max": "WCGDI2FRMFGFESIZYPYPTDLSYNJRAMSCZ7XJ5YHAGBAAILCCF4BSL7777777777777CC4",
     "postgresPersistenceBenchmark": {
       "rowsInserted": 10000,
-      "bulkInsertMs": 255,
-      "indexedLookupP50Ms": 0.057
+      "bulkInsertMs": 248,
+      "indexedLookupP50Ms": 0.043
     }
   }
 }

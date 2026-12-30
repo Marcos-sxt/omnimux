@@ -30,10 +30,10 @@ Copy `.env.example` to `.env` or let `pnpm demo:all --fresh` populate ephemeral 
 - `VAULT_ADMIN_SECRET`, `VAULT_OPERATOR_SECRET`, `VAULT_GUARDIAN_SECRET`, `VAULT_COLD_WALLET_SECRET`, `VAULT_PQ_SECRET_SEED_HEX`, `TUSDC_ISSUER_SECRET` (Testnet-only ephemeral keys; never commit `.env`)
 - Optional HTTP role guards: `API_OPERATOR_KEY`, `API_GUARDIAN_KEY`, `API_ADMIN_KEY` (`X-API-Key` header)
 
-## Verification & Test Commands (30/30 Tests)
+## Verification & Test Commands (34/34 Tests)
 
 ```bash
-# 1. Soroban smart contract tests (Rust, 15 tests incl. ML-DSA-44 network_id & 60-step property invariants)
+# 1. Soroban smart contract tests (Rust, 18 tests incl. PQ governance anti-bypass, capped cold sweep & 60-step property invariants)
 pnpm test:contract
 
 # 2. Rebuild optimized Protocol 30 WASM (optional; prebuilt artifact included)
@@ -42,7 +42,7 @@ pnpm build:contract
 # 3. TypeScript unit tests (CAP-84 codec, real Testnet fixtures, clawback/burn, ML-DSA-44, 8 tests)
 pnpm test
 
-# 4. PostgreSQL 18 integration tests (isolated omnibus_test DB, 5 tests)
+# 4. PostgreSQL 18 integration tests (isolated omnibus_test DB, 6 tests incl. simultaneous deposit/withdrawal & advisory-lock races)
 pnpm test:integration
 
 # 5. NestJS HTTP API + Operations Console E2E tests (isolated omnibus_test DB, 2 tests)
@@ -54,7 +54,7 @@ pnpm benchmark
 
 ## Repository Map
 
-- `contracts/omnibus-vault/` — Soroban Rust contract (`soroban-sdk 30.1.0`, zero `unsafe`): atomic `__constructor`, `configure_asset`, `set_roles`, `set_cold_wallet`, `set_pq_treasury_key`, `pause`, `unpause`, `unpause_pq` (ML-DSA-44), `payout`, `payout_pq_approved` (Tier-2 ML-DSA-44), `sweep_to_cold`. Prebuilt WASM in `artifacts/`.
+- `contracts/omnibus-vault/` — Soroban Rust contract (`soroban-sdk 30.1.0`, zero `unsafe`): atomic `__constructor`, PQ-enforced governance (`configure_asset_pq`, `set_roles_pq`, `set_cold_wallet_pq`, `rotate_pq_treasury_key_pq`, `unpause_pq`), tightening-only classical `configure_asset`, `pause`, `payout`, `payout_pq_approved` (Tier-2 ML-DSA-44), and rate-limited `sweep_to_cold`. Prebuilt WASM in `artifacts/`.
 - `packages/shared/` — CAP-84 `W...` codec (`muxed.ts`), FIPS 204 ML-DSA-44 signer (`pq.ts`), CAP-67/CAP-84 SAC parser incl. `clawback`/`burn` (`event-parser.ts`), double-entry PostgreSQL ledger (`ledger.service.ts`), lock-free sequence virtual accounts, safe-pagination ingestion, withdrawal state machine, DoS-safe reconciliation.
 - `apps/api/` — NestJS REST API (`/v1/*`, `/v1/openapi.json`, `/v1/demo/deposit`) + hardened Operations Console Web UI (`apps/api/public/`, served at `/`).
 - `apps/worker/` — Standalone ingestion, pending-withdrawal recovery, and DoS-safe reconciliation worker.

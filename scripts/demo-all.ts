@@ -15,7 +15,8 @@ function run(cmd: string): void {
 async function waitForPostgres(): Promise<void> {
   for (let i = 0; i < 30; i++) {
     try {
-      execSync('docker exec omnibus-postgres pg_isready -U omnibus -d omnibus', {
+      execSync('docker compose exec -T postgres pg_isready -U omnibus -d omnibus', {
+        cwd: ROOT_DIR,
         stdio: 'ignore',
       });
       return;
@@ -58,7 +59,7 @@ async function main() {
 
   if (needsDeploy) {
     run('pnpm db:reset');
-    run(`tsx scripts/deploy-vault.ts${fresh ? ' --fresh' : ''}`);
+    run(`pnpm exec tsx scripts/deploy-vault.ts${fresh ? ' --fresh' : ''}`);
     loadDotenv({ path: resolve(ROOT_DIR, '.env'), override: true });
   } else {
     run('pnpm db:migrate');

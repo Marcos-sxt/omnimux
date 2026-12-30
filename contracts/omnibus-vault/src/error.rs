@@ -21,4 +21,7 @@ pub enum VaultError {
     ExceedsTier2Limit = 15,
     ColdWalletNotConfigured = 16,
     InvalidDestination = 17,
+    PqApprovalRequired = 18,
+    ExceedsSweepLimit = 19,
+    InvalidColdWallet = 20,
 }

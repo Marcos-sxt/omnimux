@@ -71,6 +71,7 @@ pub struct PolicyUpdated {
     pub max_payout_per_tx: i128,
     pub max_tier2_payout_per_tx: i128,
     pub max_payout_per_window: i128,
+    pub max_sweep_per_window: i128,
     pub window_seconds: u64,
 }
 
@@ -152,6 +153,7 @@ pub fn emit_policy_updated(env: &Env, asset: Address, policy: &AssetPolicy) {
         max_payout_per_tx: policy.max_payout_per_tx,
         max_tier2_payout_per_tx: policy.max_tier2_payout_per_tx,
         max_payout_per_window: policy.max_payout_per_window,
+        max_sweep_per_window: policy.max_sweep_per_window,
         window_seconds: policy.window_seconds,
     }
     .publish(env);

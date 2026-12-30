@@ -22,6 +22,7 @@ import {
   fundTestnetAccount,
   generatePqTreasuryKeypair,
   loadConfig,
+  signPqConfigureAsset,
 } from '@omnibus/shared';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -167,30 +168,54 @@ async function main() {
 
   const vaultContract = new Contract(contractId);
 
-  // 2. Configure Asset #1: Native XLM SAC (Hot 50 XLM/tx, Tier-2 ML-DSA 200 XLM/tx, Window 80 XLM/hr)
+  // 2. Configure Asset #1 via ML-DSA-44 PQ governance: Native XLM SAC
+  //    (Hot 50 XLM/tx, Tier-2 ML-DSA 200 XLM/tx, Window 80 XLM/hr, Cold Sweep 50 XLM/hr)
   const xlmSacContractId = config.sacContractId || Asset.native().contractId(networkPassphrase);
   const xlmMaxPerTx = 500_000_000n; // 50 XLM
   const xlmMaxTier2 = 2_000_000_000n; // 200 XLM (requires ML-DSA-44 post-quantum dual-control)
   const xlmMaxPerWindow = 800_000_000n; // 80 XLM
+  const xlmMaxSweepPerWindow = 500_000_000n; // 50 XLM/hr rate-limited cold sweep
   const windowSeconds = 3600n;
+
+  const xlmCfgLedger = await rpcClient.getLatestLedger();
+  const xlmCfgNonce = randomBytes(32);
+  const xlmCfgValidUntil = xlmCfgLedger + 60;
+  const xlmCfgSig = signPqConfigureAsset({
+    networkPassphrase,
+    vaultContractId: contractId,
+    sacContractId: xlmSacContractId,
+    enabled: true,
+    maxPayoutPerTx: xlmMaxPerTx,
+    maxTier2PayoutPerTx: xlmMaxTier2,
+    maxPayoutPerWindow: xlmMaxPerWindow,
+    maxSweepPerWindow: xlmMaxSweepPerWindow,
+    windowSeconds,
+    nonceHex: xlmCfgNonce.toString('hex'),
+    validUntilLedger: xlmCfgValidUntil,
+    pqSeedHex: pqKeys.seedHex,
+  });
 
   const cfgXlmTx = await submitOp(
     rpcClient.server,
     networkPassphrase,
     admin,
     vaultContract.call(
-      'configure_asset',
+      'configure_asset_pq',
       Address.fromString(xlmSacContractId).toScVal(),
       nativeToScVal(true, { type: 'bool' }),
       nativeToScVal(xlmMaxPerTx, { type: 'i128' }),
       nativeToScVal(xlmMaxTier2, { type: 'i128' }),
       nativeToScVal(xlmMaxPerWindow, { type: 'i128' }),
+      nativeToScVal(xlmMaxSweepPerWindow, { type: 'i128' }),
       nativeToScVal(windowSeconds, { type: 'u64' }),
+      nativeToScVal(xlmCfgNonce, { type: 'bytes' }),
+      nativeToScVal(xlmCfgValidUntil, { type: 'u32' }),
+      nativeToScVal(Buffer.from(xlmCfgSig), { type: 'bytes' }),
     ),
   );
-  console.log('Configured XLM SAC policy tx:', cfgXlmTx.txHash);
+  console.log('Configured XLM SAC policy via ML-DSA-44 configure_asset_pq tx:', cfgXlmTx.txHash);
 
-  // 3. Deploy & Configure Asset #2: Real Testnet tUSDC SAC (Hot 500/tx, Tier-2 2000/tx, Window 1000/hr)
+  // 3. Deploy & Configure Asset #2 via ML-DSA-44 PQ governance: Real Testnet tUSDC SAC
   const tusdcAsset = new Asset('tUSDC', tusdcIssuer.publicKey());
   const tusdcSacContractId = tusdcAsset.contractId(networkPassphrase);
   console.log('Wrapping classic tUSDC into Stellar Asset Contract (SAC)...');
@@ -209,21 +234,45 @@ async function main() {
   const tusdcMaxPerTx = 5_000_000_000n; // 500 tUSDC
   const tusdcMaxTier2 = 20_000_000_000n; // 2000 tUSDC
   const tusdcMaxPerWindow = 10_000_000_000n; // 1000 tUSDC
+  const tusdcMaxSweepPerWindow = 5_000_000_000n; // 500 tUSDC/hr rate-limited cold sweep
+
+  const tusdcCfgLedger = await rpcClient.getLatestLedger();
+  const tusdcCfgNonce = randomBytes(32);
+  const tusdcCfgValidUntil = tusdcCfgLedger + 60;
+  const tusdcCfgSig = signPqConfigureAsset({
+    networkPassphrase,
+    vaultContractId: contractId,
+    sacContractId: tusdcSacContractId,
+    enabled: true,
+    maxPayoutPerTx: tusdcMaxPerTx,
+    maxTier2PayoutPerTx: tusdcMaxTier2,
+    maxPayoutPerWindow: tusdcMaxPerWindow,
+    maxSweepPerWindow: tusdcMaxSweepPerWindow,
+    windowSeconds,
+    nonceHex: tusdcCfgNonce.toString('hex'),
+    validUntilLedger: tusdcCfgValidUntil,
+    pqSeedHex: pqKeys.seedHex,
+  });
+
   const cfgTusdcTx = await submitOp(
     rpcClient.server,
     networkPassphrase,
     admin,
     vaultContract.call(
-      'configure_asset',
+      'configure_asset_pq',
       Address.fromString(tusdcSacContractId).toScVal(),
       nativeToScVal(true, { type: 'bool' }),
       nativeToScVal(tusdcMaxPerTx, { type: 'i128' }),
       nativeToScVal(tusdcMaxTier2, { type: 'i128' }),
       nativeToScVal(tusdcMaxPerWindow, { type: 'i128' }),
+      nativeToScVal(tusdcMaxSweepPerWindow, { type: 'i128' }),
       nativeToScVal(windowSeconds, { type: 'u64' }),
+      nativeToScVal(tusdcCfgNonce, { type: 'bytes' }),
+      nativeToScVal(tusdcCfgValidUntil, { type: 'u32' }),
+      nativeToScVal(Buffer.from(tusdcCfgSig), { type: 'bytes' }),
     ),
   );
-  console.log('Configured tUSDC SAC policy tx:', cfgTusdcTx.txHash, 'ledger:', cfgTusdcTx.ledger);
+  console.log('Configured tUSDC SAC policy via ML-DSA-44 configure_asset_pq tx:', cfgTusdcTx.txHash, 'ledger:', cfgTusdcTx.ledger);
 
   // Verify on-chain config readback
   const onChainCfg = await rpcClient.getVaultConfig(contractId);
@@ -278,6 +327,7 @@ async function main() {
         maxTx: xlmMaxPerTx,
         maxT2: xlmMaxTier2,
         maxWin: xlmMaxPerWindow,
+        maxSweep: xlmMaxSweepPerWindow,
       },
       {
         code: 'tUSDC',
@@ -285,17 +335,20 @@ async function main() {
         maxTx: tusdcMaxPerTx,
         maxT2: tusdcMaxTier2,
         maxWin: tusdcMaxPerWindow,
+        maxSweep: tusdcMaxSweepPerWindow,
       },
     ]) {
       await db.query(
         `INSERT INTO assets (
            vault_id, code, sac_contract_id, decimals, max_payout_per_tx,
-           max_tier2_payout_per_tx, max_payout_per_window, window_seconds, enabled
-         ) VALUES ($1, $2, $3, 7, $4, $5, $6, $7, TRUE)
+           max_tier2_payout_per_tx, max_payout_per_window, max_sweep_per_window,
+           window_seconds, enabled
+         ) VALUES ($1, $2, $3, 7, $4, $5, $6, $7, $8, TRUE)
          ON CONFLICT (vault_id, sac_contract_id) DO UPDATE
            SET max_payout_per_tx = EXCLUDED.max_payout_per_tx,
                max_tier2_payout_per_tx = EXCLUDED.max_tier2_payout_per_tx,
                max_payout_per_window = EXCLUDED.max_payout_per_window,
+               max_sweep_per_window = EXCLUDED.max_sweep_per_window,
                window_seconds = EXCLUDED.window_seconds,
                enabled = TRUE`,
         [
@@ -305,6 +358,7 @@ async function main() {
           a.maxTx.toString(),
           a.maxT2.toString(),
           a.maxWin.toString(),
+          a.maxSweep.toString(),
           windowSeconds.toString(),
         ],
       );

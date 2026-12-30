@@ -3,11 +3,13 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  buildPqConfigureAssetMessage,
   buildPqUnpauseMessage,
   buildTier2PayoutMessage,
   formatFixedUnits,
   generatePqTreasuryKeypair,
   parseSacEvent,
+  signPqConfigureAsset,
   signPqUnpause,
   signTier2PayoutPq,
   verifyPqSignature,
@@ -198,6 +200,29 @@ describe('CAP-67 / CAP-84 SAC Event Parser & ML-DSA-44 Post-Quantum Codec', () =
           ...unpauseParams,
           networkPassphrase: 'Public Global Stellar Network ; September 2015',
         }),
+        kp.publicKey,
+      ),
+    ).toBe(false);
+
+    const cfgParams = {
+      networkPassphrase: payoutParams.networkPassphrase,
+      vaultContractId: payoutParams.vaultContractId,
+      sacContractId: payoutParams.sacContractId,
+      enabled: true,
+      maxPayoutPerTx: 500_000_000n,
+      maxTier2PayoutPerTx: 2_000_000_000n,
+      maxPayoutPerWindow: 800_000_000n,
+      maxSweepPerWindow: 500_000_000n,
+      windowSeconds: 3600n,
+      nonceHex: 'cc'.repeat(32),
+      validUntilLedger: 6500000,
+    };
+    const cfgSig = signPqConfigureAsset({ ...cfgParams, pqSeedHex: kp.seedHex });
+    expect(verifyPqSignature(cfgSig, buildPqConfigureAssetMessage(cfgParams), kp.publicKey)).toBe(true);
+    expect(
+      verifyPqSignature(
+        cfgSig,
+        buildPqConfigureAssetMessage({ ...cfgParams, maxSweepPerWindow: 500_000_001n }),
         kp.publicKey,
       ),
     ).toBe(false);

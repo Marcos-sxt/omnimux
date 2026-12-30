@@ -46,6 +46,9 @@ export const VAULT_ERROR_MAP: Record<number, { code: string; message: string }> 
   15: { code: 'EXCEEDS_TIER2_LIMIT', message: 'Payout exceeds max_tier2_payout_per_tx limit' },
   16: { code: 'COLD_WALLET_NOT_CONFIGURED', message: 'Cold wallet allowlist destination is not configured' },
   17: { code: 'INVALID_DESTINATION', message: 'Invalid payout destination address' },
+  18: { code: 'PQ_APPROVAL_REQUIRED', message: 'ML-DSA-44 post-quantum governance signature is required' },
+  19: { code: 'EXCEEDS_SWEEP_LIMIT', message: 'Cold wallet sweep exceeds max_sweep_per_window cap' },
+  20: { code: 'INVALID_COLD_WALLET', message: 'Cold wallet must be distinct from vault, operator, and guardian' },
 };
 
 export function parseContractError(rawMessage: string): {
@@ -111,6 +114,7 @@ export interface AssetRow {
   max_payout_per_tx: string;
   max_tier2_payout_per_tx: string;
   max_payout_per_window: string;
+  max_sweep_per_window: string;
   window_seconds: string;
   enabled: boolean;
 }

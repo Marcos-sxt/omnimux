@@ -107,12 +107,16 @@ function renderVault() {
   if (v.isPaused) {
     badge.textContent = 'PAUSED (Circuit Breaker)';
     badge.className = 'badge badge-danger';
+    const hasPq = Boolean(v.roles?.hasPqTreasuryKey);
+    // When PQ governance is active, classical admin unpause() is blocked on-chain (PqApprovalRequired)
+    pauseBtn.hidden = hasPq;
     pauseBtn.textContent = 'Unpause (Admin)';
     pauseBtn.className = 'btn btn-secondary';
-    pqUnpauseBtn.hidden = !v.roles?.hasPqTreasuryKey;
+    pqUnpauseBtn.hidden = !hasPq;
   } else {
     badge.textContent = 'ACTIVE';
     badge.className = 'badge badge-ok';
+    pauseBtn.hidden = false;
     pauseBtn.textContent = 'Pause Vault';
     pauseBtn.className = 'btn btn-danger';
     pqUnpauseBtn.hidden = true;
@@ -178,7 +182,8 @@ function renderVault() {
       <div class="policy-row">
         <span><strong>Tier-1 hot cap:</strong> ${escapeHtml(formatUnits(a.policy.maxPayoutPerTx, a.decimals))} ${safeCode}</span>
         <span><strong>Tier-2 ML-DSA cap:</strong> ${escapeHtml(formatUnits(a.policy.maxTier2PayoutPerTx, a.decimals))} ${safeCode}</span>
-        <span><strong>Fixed-window cap:</strong> ${escapeHtml(formatUnits(a.policy.maxPayoutPerWindow, a.decimals))} ${safeCode} / ${escapeHtml(a.policy.windowSeconds)}s</span>
+        <span><strong>Window cap:</strong> ${escapeHtml(formatUnits(a.policy.maxPayoutPerWindow, a.decimals))} ${safeCode} / ${escapeHtml(a.policy.windowSeconds)}s</span>
+        <span><strong>Cold sweep cap:</strong> ${escapeHtml(formatUnits(a.policy.maxSweepPerWindow ?? '0', a.decimals))} ${safeCode} / ${escapeHtml(a.policy.windowSeconds)}s</span>
       </div>
     `;
     grid.appendChild(card);

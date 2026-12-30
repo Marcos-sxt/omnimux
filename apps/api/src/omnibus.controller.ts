@@ -157,12 +157,13 @@ export class OmnibusController {
       max_payout_per_tx: string;
       max_tier2_payout_per_tx: string;
       max_payout_per_window: string;
+      max_sweep_per_window: string;
       window_seconds: string;
       enabled: boolean;
     }>(
       `SELECT id, code, sac_contract_id, decimals, max_payout_per_tx::text,
               max_tier2_payout_per_tx::text, max_payout_per_window::text,
-              window_seconds::text, enabled
+              max_sweep_per_window::text, window_seconds::text, enabled
        FROM assets WHERE vault_id = $1 ORDER BY code ASC`,
       [vault.id],
     );
@@ -194,6 +195,7 @@ export class OmnibusController {
             maxPayoutPerTx: a.max_payout_per_tx,
             maxTier2PayoutPerTx: a.max_tier2_payout_per_tx,
             maxPayoutPerWindow: a.max_payout_per_window,
+            maxSweepPerWindow: a.max_sweep_per_window,
             windowSeconds: a.window_seconds,
             windowType: 'FIXED_TUMBLING_BUCKET',
           },

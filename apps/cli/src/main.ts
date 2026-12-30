@@ -195,7 +195,7 @@ export async function runBenchmark(count = 1_000_000, dbRows = 10_000) {
   const testDbUrl =
     process.env.TEST_DATABASE_URL ?? 'postgres://omnibus:omnibus@127.0.0.1:5432/omnibus_test';
   try {
-    execSync(`tsx db/migrate.ts up "${testDbUrl}"`, { cwd: ROOT_DIR, stdio: 'ignore' });
+    execSync(`pnpm exec tsx db/migrate.ts up "${testDbUrl}"`, { cwd: ROOT_DIR, stdio: 'ignore' });
     const db = new Database(testDbUrl);
     try {
       await db.query(`TRUNCATE TABLE virtual_accounts, beneficiaries, vaults CASCADE`);

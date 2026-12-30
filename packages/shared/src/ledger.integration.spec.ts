@@ -477,4 +477,120 @@ describe('PostgreSQL 18 Integration — Ledger, Concurrency, Idempotency, Recove
     expect(alerts).toHaveLength(1);
     expect(alerts[0].severity).toBe('CRITICAL');
   });
+
+  it('handles simultaneous deposit + withdrawal races and serializes parallel reconciliations via advisory lock', async () => {
+    const alice = await vaService.createBeneficiaryWithVirtualAccount(vaultId, 'alice-race', 'Alice Race');
+    await ledger.postEntry({
+      vaultId,
+      assetId,
+      entryType: 'DEPOSIT',
+      idempotencyKey: 'dep-race-seed-200',
+      referenceType: 'TEST',
+      referenceId: 'seed',
+      lines: [
+        { accountType: 'VAULT_ASSET', direction: 'DEBIT', amount: 200n },
+        {
+          accountType: 'BENEFICIARY_AVAILABLE',
+          beneficiaryId: alice.beneficiaryId,
+          direction: 'CREDIT',
+          amount: 200n,
+        },
+      ],
+    });
+
+    let onChainBal = 200n;
+    let pauseCalls = 0;
+
+    // 1. Simultaneous race: a 50-unit withdrawal confirms on-chain AND a 30-unit deposit lands on-chain
+    // before either is reflected in Postgres -> net on-chain balance is 180 (initial divergence = -20).
+    let withdrawalSettled = false;
+    let depositIngested = false;
+    onChainBal = 180n;
+
+    const recon = new ReconciliationService(
+      db,
+      ledger,
+      createMockRpc({
+        getSacBalance: async () => ({ balance: onChainBal, ledger: 8000 }),
+        submitVaultPause: async () => {
+          pauseCalls++;
+          // Simulate brief RPC submission latency to verify advisory lock prevents double-pause
+          await new Promise((r) => setTimeout(r, 40));
+          return { txHash: `race-pause-tx-${pauseCalls}`, ledger: 8001 };
+        },
+      }),
+    );
+
+    const [simultaneousRun] = await recon.runForVault(vaultId, {
+      autoPauseOnDivergence: true,
+      guardianSecret: guardian.secret(),
+      reconcileWithdrawalsBeforePause: async () => {
+        if (withdrawalSettled) return;
+        withdrawalSettled = true;
+        await ledger.postEntry({
+          vaultId,
+          assetId,
+          entryType: 'WITHDRAWAL_CONFIRM',
+          idempotencyKey: 'race-wd-50',
+          referenceType: 'TEST',
+          referenceId: 'wd-50',
+          lines: [
+            {
+              accountType: 'BENEFICIARY_AVAILABLE',
+              beneficiaryId: alice.beneficiaryId,
+              direction: 'DEBIT',
+              amount: 50n,
+            },
+            { accountType: 'VAULT_ASSET', direction: 'CREDIT', amount: 50n },
+          ],
+        });
+      },
+      reingestBeforePause: async () => {
+        if (depositIngested) return;
+        depositIngested = true;
+        await ledger.postEntry({
+          vaultId,
+          assetId,
+          entryType: 'DEPOSIT',
+          idempotencyKey: 'race-dep-30',
+          referenceType: 'TEST',
+          referenceId: 'dep-30',
+          lines: [
+            { accountType: 'VAULT_ASSET', direction: 'DEBIT', amount: 30n },
+            {
+              accountType: 'BENEFICIARY_AVAILABLE',
+              beneficiaryId: alice.beneficiaryId,
+              direction: 'CREDIT',
+              amount: 30n,
+            },
+          ],
+        });
+      },
+    });
+
+    // Both sides of the simultaneous race settled cleanly -> 0 divergence, 0 false pauses!
+    expect(withdrawalSettled).toBe(true);
+    expect(depositIngested).toBe(true);
+    expect(simultaneousRun.status).toBe('OK');
+    expect(simultaneousRun.divergence).toBe('0');
+    expect(pauseCalls).toBe(0);
+
+    // 2. Real shortfall (-25) hit by TWO parallel reconciliation loops at once:
+    // PostgreSQL advisory lock MUST serialize them so guardian pause() is submitted EXACTLY ONCE!
+    onChainBal = 155n;
+    const [[runA], [runB]] = await Promise.all([
+      recon.runForVault(vaultId, {
+        autoPauseOnDivergence: true,
+        guardianSecret: guardian.secret(),
+      }),
+      recon.runForVault(vaultId, {
+        autoPauseOnDivergence: true,
+        guardianSecret: guardian.secret(),
+      }),
+    ]);
+
+    expect(pauseCalls).toBe(1);
+    const actions = [runA.actionTaken, runB.actionTaken].sort();
+    expect(actions).toEqual(['ALERT_OPENED', 'VAULT_PAUSED']);
+  });
 });

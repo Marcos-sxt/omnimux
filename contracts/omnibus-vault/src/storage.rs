@@ -16,6 +16,7 @@ pub enum DataKey {
     Config,
     AssetPolicy(Address),
     WindowSpent(Address, u64),
+    SweepWindowSpent(Address, u64),
     UsedRequest(BytesN<32>),
 }
 
@@ -38,6 +39,7 @@ pub struct AssetPolicy {
     pub max_payout_per_tx: i128,
     pub max_tier2_payout_per_tx: i128,
     pub max_payout_per_window: i128,
+    pub max_sweep_per_window: i128,
     pub window_seconds: u64,
 }
 
@@ -106,8 +108,30 @@ pub fn set_window_spent(
     let key = DataKey::WindowSpent(asset.clone(), bucket);
     env.storage().temporary().set(&key, &new_spent);
     // Conservative ~2s/ledger divisor (Protocol 28/30 faster ledgers) + safety margin
-    let window_ledgers = (window_seconds / 2)
-        .min(518_400) as u32;
+    let window_ledgers = (window_seconds / 2).min(518_400) as u32;
+    let capped_ttl = window_ledgers
+        .saturating_add(WINDOW_TTL_SAFETY_MARGIN)
+        .min(518_400);
+    env.storage()
+        .temporary()
+        .extend_ttl(&key, capped_ttl, capped_ttl);
+}
+
+pub fn get_sweep_window_spent(env: &Env, asset: &Address, bucket: u64) -> i128 {
+    let key = DataKey::SweepWindowSpent(asset.clone(), bucket);
+    env.storage().temporary().get(&key).unwrap_or(0)
+}
+
+pub fn set_sweep_window_spent(
+    env: &Env,
+    asset: &Address,
+    bucket: u64,
+    new_spent: i128,
+    window_seconds: u64,
+) {
+    let key = DataKey::SweepWindowSpent(asset.clone(), bucket);
+    env.storage().temporary().set(&key, &new_spent);
+    let window_ledgers = (window_seconds / 2).min(518_400) as u32;
     let capped_ttl = window_ledgers
         .saturating_add(WINDOW_TTL_SAFETY_MARGIN)
         .min(518_400);

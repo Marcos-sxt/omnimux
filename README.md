@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/omnimux-logo-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/omnimux-logo.png" />
+    <img src="./docs/assets/omnimux-logo.png" alt="OmniMux" width="360" />
+  </picture>
+</p>
+
 # OmniMux — Programmable Omnibus Infrastructure on Stellar Protocol 30
 
 > **One Soroban contract. One million multi-asset CAP-84 (`W...`) deposit addresses. Post-quantum ML-DSA-44 treasury governance and DoS-safe automated circuit breakers.**  
@@ -27,7 +35,7 @@
    - Lock-free PostgreSQL `SEQUENCE` for `muxed_id` allocation + paginated `GET /v1/beneficiaries`;
    - **Idempotent CAP-67/CAP-84 ingestion** with safe cursor pagination (never skips events above page cap), unassigned deposit quarantine, cold-wallet replenishment tracking, and explicit detection of regulated asset **`clawback` and `burn`** events (across both 3-topic and 4-topic Stellar RPC filter layouts);
    - **Advisory-locked DoS-safe symmetric reconciliation:** Serialized per vault via PostgreSQL `pg_advisory_lock` (preventing duplicate concurrent pauses), with two-pass symmetric cross-checks handling simultaneous unindexed deposits AND in-flight confirmed withdrawals before firing an immediate `guardian` `pause()` on confirmed shortfall;
-   - **Role-scoped API key enforcement** (`X-API-Key` for `operator` / `guardian` / `admin`), strict DTO validation, OpenAPI 3.1 spec at `/v1/openapi.json`, and an interactive **Operations Console Web UI** at `http://127.0.0.1:3000/` (including session `API Key` configuration, live Testnet deposits, regulated event visibility, and ML-DSA-44 actions).
+   - **Role-scoped API key enforcement** (`X-API-Key` for `operator` / `guardian` / `admin`), strict DTO validation, OpenAPI 3.1 spec at `/v1/openapi.json`, an interactive **Protocol Landing Page** at `http://127.0.0.1:3000/`, and an **Operations Console Web UI** at `http://127.0.0.1:3000/console` (including session `API Key` configuration, live Testnet deposits, regulated event visibility, and ML-DSA-44 actions).
 
 ## Who It Is For
 

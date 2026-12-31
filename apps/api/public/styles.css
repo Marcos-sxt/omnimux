@@ -285,9 +285,9 @@ code,
 .brand-home-link {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
   color: var(--text);
   text-decoration: none;
+  flex-shrink: 0;
 }
 
 .brand-home-link:hover {
@@ -295,9 +295,32 @@ code,
   opacity: 0.85;
 }
 
-.brand-mark {
-  flex-shrink: 0;
-  color: var(--text);
+.brand-logo {
+  display: block;
+  block-size: 22px;
+  inline-size: auto;
+}
+
+.brand-logo-dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .brand-logo-light {
+    display: none;
+  }
+
+  :root:not([data-theme="light"]) .brand-logo-dark {
+    display: block;
+  }
+}
+
+:root[data-theme="dark"] .brand-logo-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .brand-logo-dark {
+  display: block;
 }
 
 .brand-row {

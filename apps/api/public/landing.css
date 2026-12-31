@@ -243,11 +243,36 @@ code {
 .brand-lockup {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
   color: var(--text);
-  font-weight: 600;
-  font-size: 16px;
-  letter-spacing: -0.02em;
+  flex-shrink: 0;
+}
+
+.brand-logo {
+  display: block;
+  block-size: 28px;
+  inline-size: auto;
+}
+
+.brand-logo-dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .brand-logo-light {
+    display: none;
+  }
+
+  :root:not([data-theme="light"]) .brand-logo-dark {
+    display: block;
+  }
+}
+
+:root[data-theme="dark"] .brand-logo-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .brand-logo-dark {
+  display: block;
 }
 
 .site-nav {

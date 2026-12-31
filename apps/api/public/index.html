@@ -4,83 +4,131 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <title>OmniMux — Programmable Omnibus Operations Console</title>
+    <title>OmniMux — Protocol 30 Omnibus Vault Console</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <header class="topbar">
       <div class="topbar-inner">
         <div class="brand">
-          <div class="brand-mark" aria-hidden="true">OM</div>
-          <div>
-            <h1 class="brand-title">OmniMux</h1>
-            <p class="brand-sub">Programmable Omnibus Infrastructure · Stellar Protocol 30 (CAP-84 + ML-DSA-44)</p>
+          <!-- Custom geometric mark: three W... virtual vectors converging into one C... vault node -->
+          <svg
+            class="brand-mark"
+            width="28"
+            height="28"
+            viewBox="0 0 28 28"
+            fill="none"
+            aria-hidden="true"
+          >
+            <rect x="0.75" y="0.75" width="26.5" height="26.5" rx="6" stroke="currentColor" stroke-width="1.25" opacity="0.22" />
+            <circle cx="7" cy="8" r="1.75" fill="currentColor" opacity="0.55" />
+            <circle cx="7" cy="14" r="1.75" fill="currentColor" opacity="0.55" />
+            <circle cx="7" cy="20" r="1.75" fill="currentColor" opacity="0.55" />
+            <path d="M8.75 8L17.5 14M8.75 14H17.5M8.75 20L17.5 14" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" opacity="0.7" />
+            <rect x="17.75" y="10.75" width="6.5" height="6.5" rx="1.75" fill="currentColor" />
+          </svg>
+          <div class="brand-identity">
+            <div class="brand-row">
+              <h1 class="brand-title">OmniMux</h1>
+              <span class="brand-sep" aria-hidden="true">/</span>
+              <span class="brand-scope">Protocol 30 Omnibus</span>
+              <span id="vault-status-badge" class="status-pill status-neutral">
+                <span class="status-dot" aria-hidden="true"></span>
+                <span>Loading</span>
+              </span>
+            </div>
           </div>
         </div>
-        <div class="topbar-actions">
-          <span id="vault-status-badge" class="badge badge-neutral">Loading…</span>
-          <button type="button" id="btn-api-key" class="btn btn-secondary" title="Optional role-scoped X-API-Key">API Key</button>
+
+        <nav class="topbar-actions" aria-label="Vault operations">
+          <button type="button" id="btn-theme" class="btn btn-ghost btn-icon" title="Switch color theme" aria-label="Switch color theme">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4" />
+              <path d="M8 2a6 6 0 0 1 0 12V2z" fill="currentColor" />
+            </svg>
+          </button>
+          <button type="button" id="btn-api-key" class="btn btn-secondary" title="Optional role-scoped X-API-Key">API key</button>
           <button type="button" id="btn-refresh" class="btn btn-secondary">Refresh</button>
-          <button type="button" id="btn-ingest" class="btn btn-secondary">Run Ingestion</button>
+          <button type="button" id="btn-ingest" class="btn btn-secondary">Ingest</button>
           <button type="button" id="btn-reconcile" class="btn btn-primary">Reconcile</button>
-          <button type="button" id="btn-pause-toggle" class="btn btn-danger">Pause Vault</button>
-          <button type="button" id="btn-unpause-pq" class="btn btn-primary" hidden>PQ Unpause (ML-DSA-44)</button>
-        </div>
+          <button type="button" id="btn-pause-toggle" class="btn btn-danger-outline">Pause</button>
+          <button type="button" id="btn-unpause-pq" class="btn btn-primary" hidden>PQ Unpause</button>
+        </nav>
       </div>
     </header>
 
     <main class="container">
       <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
 
-      <section class="vault-meta-strip" aria-label="Vault metadata">
-        <div class="meta-item">
-          <span class="meta-label">Vault Contract (C…)</span>
-          <span class="meta-value mono">
-            <a id="vault-contract-link" href="#" target="_blank" rel="noopener noreferrer">—</a>
-          </span>
+      <!-- Protocol telemetry bar: single hairline-divided container, zero nested boxes -->
+      <section class="telemetry-strip" aria-label="Vault protocol telemetry">
+        <div class="telemetry-cell">
+          <span class="meta-label">Vault contract (C…)</span>
+          <div class="meta-inline">
+            <a id="vault-contract-link" class="mono meta-link" href="#" target="_blank" rel="noopener noreferrer">—</a>
+            <button type="button" id="btn-copy-vault" class="btn-inline" hidden>Copy</button>
+          </div>
         </div>
-        <div class="meta-item">
-          <span class="meta-label">Network / Checkpoint</span>
-          <span id="vault-network-ledger" class="meta-value mono">—</span>
+        <div class="telemetry-cell">
+          <span class="meta-label">Network &amp; checkpoint</span>
+          <span id="vault-network-ledger" class="mono meta-value">—</span>
         </div>
-        <div class="meta-item">
-          <span class="meta-label">Governance &amp; Cold Allowlist</span>
-          <span id="vault-roles" class="meta-value mono">—</span>
+        <div class="telemetry-cell">
+          <span class="meta-label">Roles &amp; cold allowlist</span>
+          <span id="vault-roles" class="mono meta-value">—</span>
         </div>
-        <div class="meta-item">
-          <span class="meta-label">Protocol 30 Post-Quantum</span>
+        <div class="telemetry-cell">
+          <span class="meta-label">Post-quantum governance</span>
           <span id="vault-pq-status" class="meta-value">—</span>
         </div>
       </section>
 
+      <!-- Primary Answer Block: Vault Balances, Liquidity Composition & On-Chain Policies -->
       <section aria-labelledby="assets-heading" class="section">
         <div class="section-header">
-          <h2 id="assets-heading">Omnibus Vault Assets &amp; On-Chain Policies</h2>
-          <span class="muted">Real-time on-chain SAC balance vs. double-entry PostgreSQL ledger</span>
+          <div>
+            <h2 id="assets-heading">Vault balances &amp; on-chain policies</h2>
+            <p class="section-sub">On-chain SAC reserves reconciled against the append-only PostgreSQL ledger.</p>
+          </div>
+          <span id="last-updated-stamp" class="meta-stamp">—</span>
         </div>
-        <div id="asset-cards" class="asset-grid"></div>
+        <div id="asset-cards" class="asset-grid">
+          <article class="asset-panel skeleton-panel" aria-busy="true">
+            <div class="skeleton-line w-28"></div>
+            <div class="skeleton-line h-lg w-40"></div>
+            <div class="skeleton-line w-full"></div>
+          </article>
+          <article class="asset-panel skeleton-panel" aria-busy="true">
+            <div class="skeleton-line w-28"></div>
+            <div class="skeleton-line h-lg w-40"></div>
+            <div class="skeleton-line w-full"></div>
+          </article>
+        </div>
       </section>
 
+      <!-- Beneficiaries & CAP-84 Virtual Accounts -->
       <section aria-labelledby="beneficiaries-heading" class="section">
         <div class="section-header">
           <div>
-            <h2 id="beneficiaries-heading">Beneficiaries &amp; CAP-84 Virtual Accounts (W…)</h2>
-            <p class="muted">Every W… address routes multi-asset deposits into the shared vault with zero on-chain deployment cost.</p>
+            <h2 id="beneficiaries-heading">
+              Beneficiaries &amp; CAP-84 addresses <span id="beneficiaries-count" class="count-inline"></span>
+            </h2>
+            <p class="section-sub">Dedicated off-chain W… deposit addresses routing multiple SAC assets into one shared vault.</p>
           </div>
           <div class="section-actions">
-            <button type="button" id="btn-open-beneficiary" class="btn btn-primary">+ New Beneficiary</button>
+            <button type="button" id="btn-open-beneficiary" class="btn btn-primary">New beneficiary</button>
           </div>
         </div>
 
-        <div tabindex="0" role="region" aria-labelledby="beneficiaries-caption" class="table-wrapper">
+        <div tabindex="0" role="region" aria-labelledby="beneficiaries-caption" class="panel table-wrapper">
           <table class="data-table beneficiaries-table">
-            <caption id="beneficiaries-caption" class="sr-only">Beneficiaries and virtual accounts</caption>
+            <caption id="beneficiaries-caption" class="sr-only">Beneficiaries and CAP-84 virtual accounts</caption>
             <thead id="beneficiaries-thead">
               <tr>
                 <th scope="col">Beneficiary</th>
-                <th scope="col">Muxed ID</th>
-                <th scope="col">CAP-84 Deposit Address (W…)</th>
-                <th scope="col">Actions</th>
+                <th scope="col" class="num">Muxed ID</th>
+                <th scope="col">Deposit address (W…)</th>
+                <th scope="col" class="col-actions">Actions</th>
               </tr>
             </thead>
             <tbody id="beneficiaries-tbody">
@@ -90,44 +138,56 @@
         </div>
       </section>
 
+      <!-- Operations Queues: Quarantine & Reconciliation Alerts -->
       <div class="split-grid">
         <section aria-labelledby="unassigned-heading" class="section">
           <div class="section-header">
-            <h2 id="unassigned-heading">Unassigned Deposits Quarantine</h2>
-            <span class="muted">Direct transfers to C… or unknown muxed IDs</span>
+            <div>
+              <h2 id="unassigned-heading">
+                Unassigned deposits quarantine <span id="unassigned-count" class="count-inline"></span>
+              </h2>
+              <p class="section-sub">Direct transfers to C… or unrecognized muxed IDs awaiting manual attribution.</p>
+            </div>
           </div>
-          <div tabindex="0" role="region" aria-labelledby="unassigned-caption" class="table-wrapper">
+          <div tabindex="0" role="region" aria-labelledby="unassigned-caption" class="panel table-wrapper">
             <table class="data-table unassigned-table">
               <caption id="unassigned-caption" class="sr-only">Unassigned deposits awaiting review</caption>
               <thead>
                 <tr>
-                  <th scope="col">Asset &amp; Amount</th>
+                  <th scope="col">Amount</th>
                   <th scope="col">Reason</th>
                   <th scope="col">Status</th>
-                  <th scope="col">Tx</th>
-                  <th scope="col">Action</th>
+                  <th scope="col">Transaction</th>
+                  <th scope="col" class="col-actions">Action</th>
                 </tr>
               </thead>
               <tbody id="unassigned-tbody">
                 <tr><td colspan="5" class="empty-cell">No unassigned deposits.</td></tr>
               </tbody>
             </table>
+            <div class="panel-foot">
+              <span id="unassigned-foot">Direct C… deposits are quarantined until assigned.</span>
+            </div>
           </div>
         </section>
 
         <section aria-labelledby="alerts-heading" class="section">
           <div class="section-header">
-            <h2 id="alerts-heading">Reconciliation &amp; Circuit Breaker Alerts</h2>
-            <span class="muted">DoS-safe double-check on surplus · immediate pause on shortfall</span>
+            <div>
+              <h2 id="alerts-heading">
+                Reconciliation &amp; circuit breaker log <span id="alerts-count" class="count-inline"></span>
+              </h2>
+              <p class="section-sub">Advisory-locked symmetric checks: double-check on surplus, immediate pause on shortfall.</p>
+            </div>
           </div>
-          <div tabindex="0" role="region" aria-labelledby="alerts-caption" class="table-wrapper">
+          <div tabindex="0" role="region" aria-labelledby="alerts-caption" class="panel table-wrapper">
             <table class="data-table alerts-table">
-              <caption id="alerts-caption" class="sr-only">Reconciliation divergence alerts</caption>
+              <caption id="alerts-caption" class="sr-only">Reconciliation divergence and regulated event log</caption>
               <thead>
                 <tr>
                   <th scope="col">Severity</th>
-                  <th scope="col">Asset / Divergence</th>
-                  <th scope="col">Action Taken</th>
+                  <th scope="col" class="num">Delta</th>
+                  <th scope="col">Action</th>
                   <th scope="col">Details</th>
                 </tr>
               </thead>
@@ -141,30 +201,33 @@
 
       <footer class="footer">
         <p>
-          <strong>Trust Model Notice:</strong> OmniMux is custodial omnibus reference infrastructure.
-          <code>W…</code> addresses identify logical beneficiaries off-chain and do not confer independent on-chain custody or signing authority.
-          API spec: <a href="/v1/openapi.json" target="_blank" rel="noopener noreferrer">/v1/openapi.json</a>.
+          <strong>Custodial omnibus model:</strong> <code>W…</code> addresses identify logical beneficiaries off-chain and do not grant independent on-chain custody or signing authority.
         </p>
+        <div class="footer-links">
+          <a href="/v1/openapi.json" target="_blank" rel="noopener noreferrer">OpenAPI 3.1</a>
+          <span aria-hidden="true">·</span>
+          <a href="/v1/health" target="_blank" rel="noopener noreferrer">Health JSON</a>
+        </div>
       </footer>
     </main>
 
     <!-- Native modal dialog: Create Beneficiary -->
     <dialog id="dialog-beneficiary" aria-labelledby="dialog-ben-title" closedby="any">
       <div class="dialog-body">
-        <h1 id="dialog-ben-title">Provision Beneficiary (W…)</h1>
-        <p class="muted">Allocates a lock-free <code>uint64</code> muxed ID and encodes a CAP-84 deposit address off-chain.</p>
+        <h1 id="dialog-ben-title">Provision beneficiary (W…)</h1>
+        <p class="dialog-sub">Allocates a lock-free <code>uint64</code> muxed ID and derives a CAP-84 deposit address off-chain at 0 XLM.</p>
         <form id="form-beneficiary" class="dialog-form">
           <label class="field">
-            <span>External Reference</span>
-            <input type="text" name="externalRef" placeholder="e.g. diana-01" maxlength="80" required autofocus />
+            <span>External reference</span>
+            <input type="text" name="externalRef" placeholder="diana-01" maxlength="80" required autofocus />
           </label>
           <label class="field">
-            <span>Display Name</span>
-            <input type="text" name="displayName" placeholder="e.g. Diana Costa" maxlength="120" required />
+            <span>Display name</span>
+            <input type="text" name="displayName" placeholder="Diana Costa" maxlength="120" required />
           </label>
           <div class="dialog-actions">
             <button type="button" class="btn btn-secondary" data-close-dialog="dialog-beneficiary">Cancel</button>
-            <button type="submit" class="btn btn-primary">Create Virtual Account</button>
+            <button type="submit" class="btn btn-primary">Create virtual account</button>
           </div>
         </form>
       </div>
@@ -173,8 +236,8 @@
     <!-- Native modal dialog: Live Testnet Deposit -->
     <dialog id="dialog-deposit" aria-labelledby="dialog-dep-title" closedby="any">
       <div class="dialog-body">
-        <h1 id="dialog-dep-title">Send Live Testnet Deposit (CAP-84)</h1>
-        <p id="dep-subtitle" class="muted"></p>
+        <h1 id="dialog-dep-title">Send live Testnet deposit (CAP-84)</h1>
+        <p id="dep-subtitle" class="dialog-sub"></p>
         <form id="form-deposit" class="dialog-form">
           <input type="hidden" name="wAddress" />
           <label class="field">
@@ -182,12 +245,12 @@
             <select name="assetCode" id="dep-asset-select"></select>
           </label>
           <label class="field">
-            <span>Amount (human units, e.g. 25)</span>
+            <span>Amount</span>
             <input type="number" name="amountHuman" step="0.0000001" min="0.0000001" value="25" required autofocus />
           </label>
           <div class="dialog-actions">
             <button type="button" class="btn btn-secondary" data-close-dialog="dialog-deposit">Cancel</button>
-            <button type="submit" class="btn btn-primary" id="btn-submit-deposit">Send Real Testnet Tx</button>
+            <button type="submit" class="btn btn-primary" id="btn-submit-deposit">Send Testnet transaction</button>
           </div>
         </form>
       </div>
@@ -196,8 +259,8 @@
     <!-- Native modal dialog: Request Withdrawal -->
     <dialog id="dialog-withdraw" aria-labelledby="dialog-wd-title" closedby="any">
       <div class="dialog-body">
-        <h1 id="dialog-wd-title">Request Programmable Payout</h1>
-        <p id="wd-subtitle" class="muted"></p>
+        <h1 id="dialog-wd-title">Request programmable payout</h1>
+        <p id="wd-subtitle" class="dialog-sub"></p>
         <form id="form-withdraw" class="dialog-form">
           <input type="hidden" name="beneficiaryId" />
           <label class="field">
@@ -205,24 +268,24 @@
             <select name="assetCode" id="wd-asset-select"></select>
           </label>
           <label class="field">
-            <span>Destination Stellar Address (G… or C…)</span>
+            <span>Destination Stellar address (G… or C…)</span>
             <input type="text" name="destinationAddress" placeholder="G..." required autofocus />
           </label>
           <label class="field">
-            <span>Amount (human units, e.g. 10)</span>
+            <span>Amount</span>
             <input type="number" name="amountHuman" step="0.0000001" min="0.0000001" placeholder="10" required />
           </label>
           <label class="field">
-            <span>Idempotency-Key (reuse to verify idempotent replay)</span>
+            <span>Idempotency-Key</span>
             <input type="text" name="idempotencyKey" maxlength="128" required />
           </label>
           <label class="checkbox-field">
             <input type="checkbox" name="tier2PqApproved" />
-            <span>Sign as Tier-2 High-Value Payout (Protocol 30 ML-DSA-44 Post-Quantum Dual-Control)</span>
+            <span>Sign as Tier-2 high-value payout (Protocol 30 ML-DSA-44 post-quantum dual-control)</span>
           </label>
           <div class="dialog-actions">
             <button type="button" class="btn btn-secondary" data-close-dialog="dialog-withdraw">Cancel</button>
-            <button type="submit" class="btn btn-primary" id="btn-submit-withdraw">Submit Payout</button>
+            <button type="submit" class="btn btn-primary" id="btn-submit-withdraw">Submit payout</button>
           </div>
         </form>
       </div>
@@ -231,17 +294,17 @@
     <!-- Native modal dialog: Assign Unassigned Deposit -->
     <dialog id="dialog-assign" aria-labelledby="dialog-assign-title" closedby="any">
       <div class="dialog-body">
-        <h1 id="dialog-assign-title">Assign Unassigned Deposit</h1>
-        <p id="assign-subtitle" class="muted"></p>
+        <h1 id="dialog-assign-title">Assign unassigned deposit</h1>
+        <p id="assign-subtitle" class="dialog-sub"></p>
         <form id="form-assign" class="dialog-form">
           <input type="hidden" name="unassignedId" />
           <label class="field">
-            <span>Target Beneficiary</span>
+            <span>Target beneficiary</span>
             <select name="beneficiaryId" id="assign-beneficiary-select" required autofocus></select>
           </label>
           <div class="dialog-actions">
             <button type="button" class="btn btn-secondary" data-close-dialog="dialog-assign">Cancel</button>
-            <button type="submit" class="btn btn-primary">Reclassify via Double-Entry</button>
+            <button type="submit" class="btn btn-primary">Post double-entry transfer</button>
           </div>
         </form>
       </div>
@@ -250,21 +313,20 @@
     <!-- Native modal dialog: Optional Role API Key -->
     <dialog id="dialog-apikey" aria-labelledby="dialog-apikey-title" closedby="any">
       <div class="dialog-body">
-        <h1 id="dialog-apikey-title">Configure Role API Key (X-API-Key)</h1>
-        <p class="muted">
-          Optional for local demo. When <code>API_OPERATOR_KEY</code>, <code>API_GUARDIAN_KEY</code>, or
-          <code>API_ADMIN_KEY</code> is set on the server, this key is stored in <code>sessionStorage</code>
-          for this browser tab and sent as <code>X-API-Key</code> on mutating requests.
+        <h1 id="dialog-apikey-title">Configure role API key</h1>
+        <p class="dialog-sub">
+          Optional for local demo. Stored in <code>sessionStorage</code> for this tab and attached as
+          <code>X-API-Key</code> on mutating requests when role guards are enabled.
         </p>
         <form id="form-apikey" class="dialog-form">
           <label class="field">
-            <span>X-API-Key Value</span>
+            <span>X-API-Key</span>
             <input type="password" name="apiKey" autocomplete="off" placeholder="Leave blank to clear" autofocus />
           </label>
           <div class="dialog-actions">
             <button type="button" id="btn-clear-apikey" class="btn btn-secondary">Clear</button>
             <button type="button" class="btn btn-secondary" data-close-dialog="dialog-apikey">Cancel</button>
-            <button type="submit" class="btn btn-primary">Save for Session</button>
+            <button type="submit" class="btn btn-primary">Save for session</button>
           </div>
         </form>
       </div>

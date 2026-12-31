@@ -12,6 +12,12 @@
 > Built for **Stellar Hacks: Full Orbit (2026)** combining two flagship **Protocol 30 ("Bell")** primitives: **CAP-84 (Muxed Contract Addresses)** + **FIPS 204 ML-DSA-44 Post-Quantum Signature Verification**.  
 > License: [MIT](./LICENSE)
 
+**Live Demo (Vercel + Neon Postgres + Stellar Testnet):**
+- **Protocol Landing Page & Browser CAP-84 `W...` Deriver:** https://omnimux-marcossxts-projects.vercel.app/
+- **Interactive Operations Console:** https://omnimux-marcossxts-projects.vercel.app/console/
+- **OpenAPI 3.1 Specification:** https://omnimux-marcossxts-projects.vercel.app/v1/openapi.json
+- **Live Hosted Testnet Vault (`C...`):** [`CBGVBO65YH7WOJVIWZ3ITBLMORAPQXI2NVKFOG2QVOWWTHX5JNQHTQHF`](https://stellar.expert/explorer/testnet/contract/CBGVBO65YH7WOJVIWZ3ITBLMORAPQXI2NVKFOG2QVOWWTHX5JNQHTQHF) · **tUSDC SAC:** [`CDNIZXNQSSWWOFFZLUBQ3JEN47F3LOCHIYAQX5PJGWWW2XYCAPOVNU5Z`](https://stellar.expert/explorer/testnet/contract/CDNIZXNQSSWWOFFZLUBQ3JEN47F3LOCHIYAQX5PJGWWW2XYCAPOVNU5Z)
+
 ![OmniMux Operations Console (Live Stellar Testnet Protocol 30 Data)](./docs/screenshots/console-dark.png)
 
 ---

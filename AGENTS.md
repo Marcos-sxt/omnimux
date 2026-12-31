@@ -133,6 +133,15 @@ pnpm worker:dev -- --once # single pass and exit
 - **OpenAPI 3.1 Specification:** `http://127.0.0.1:3000/v1/openapi.json`
 - **Health & Checkpoint Status:** `http://127.0.0.1:3000/v1/health`
 
+### Hosted Live Demo (Vercel + Neon Postgres + Stellar Testnet)
+
+A publicly accessible full-stack deployment backed by Neon Postgres and a dedicated Stellar Testnet `OmnibusVault` (`CBGVBO65YH7WOJVIWZ3ITBLMORAPQXI2NVKFOG2QVOWWTHX5JNQHTQHF`, `tUSDC` SAC `CDNIZXNQSSWWOFFZLUBQ3JEN47F3LOCHIYAQX5PJGWWW2XYCAPOVNU5Z`) is available for browser-based evaluation without local setup:
+
+- **Landing Page & Browser CAP-84 Deriver:** `https://omnimux-marcossxts-projects.vercel.app/`
+- **Interactive Operations Console:** `https://omnimux-marcossxts-projects.vercel.app/console/`
+- **OpenAPI 3.1 Specification:** `https://omnimux-marcossxts-projects.vercel.app/v1/openapi.json`
+- **Health & Checkpoint Status:** `https://omnimux-marcossxts-projects.vercel.app/v1/health`
+
 > `--serve` and `pnpm api:dev` start a persistent foreground process intended for interactive inspection (stop with `Ctrl+C`). Use `pnpm demo:all --fresh` (without `--serve`) for automated headless runs.
 
 ---

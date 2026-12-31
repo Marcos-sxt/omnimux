@@ -10,6 +10,21 @@ loadDotenv({ path: resolve(__dirname, '../.env') });
 const MIGRATIONS_DIR = resolve(__dirname, 'migrations');
 
 export async function ensureDatabaseExists(connectionString: string): Promise<void> {
+  // On managed Postgres (Neon, Supabase, Prisma Postgres), the target DB already exists
+  // and connecting to /postgres may be restricted. Probe the target DB first.
+  const probePool = new pg.Pool({ connectionString, max: 1, connectionTimeoutMillis: 10_000 });
+  try {
+    await probePool.query('SELECT 1');
+    return;
+  } catch (err) {
+    const pgErr = err as { code?: string };
+    if (pgErr?.code !== '3D000') {
+      throw err;
+    }
+  } finally {
+    await probePool.end();
+  }
+
   const url = new URL(connectionString);
   const dbName = url.pathname.replace(/^\//, '');
   if (!dbName || !/^[a-zA-Z0-9_]+$/.test(dbName)) {

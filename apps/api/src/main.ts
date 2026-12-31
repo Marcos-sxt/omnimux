@@ -17,14 +17,20 @@ async function bootstrap() {
   });
   app.useStaticAssets(resolve(__dirname, '../public'));
   app.enableShutdownHooks();
-  await app.listen(config.apiPort, '127.0.0.1');
-  console.log(
-    formatJsonLog('INFO', 'api_listening', {
-      url: `http://127.0.0.1:${config.apiPort}/`,
-      consoleUrl: `http://127.0.0.1:${config.apiPort}/console`,
-      network: config.stellarNetwork,
-    }),
-  );
+
+  const port = Number(process.env.PORT ?? config.apiPort);
+  if (process.env.VERCEL) {
+    await app.listen(port);
+  } else {
+    await app.listen(port, '127.0.0.1');
+    console.log(
+      formatJsonLog('INFO', 'api_listening', {
+        url: `http://127.0.0.1:${port}/`,
+        consoleUrl: `http://127.0.0.1:${port}/console`,
+        network: config.stellarNetwork,
+      }),
+    );
+  }
 }
 
 bootstrap().catch((err) => {

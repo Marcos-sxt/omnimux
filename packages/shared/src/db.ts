@@ -6,7 +6,21 @@ export class Database {
   public readonly pool: pg.Pool;
 
   constructor(connectionString: string) {
-    this.pool = new pg.Pool({ connectionString });
+    const isServerless = Boolean(process.env.VERCEL);
+    this.pool = new pg.Pool({
+      connectionString,
+      ...(isServerless
+        ? {
+            max: 5,
+            idleTimeoutMillis: 20_000,
+            connectionTimeoutMillis: 10_000,
+            allowExitOnIdle: true,
+          }
+        : {}),
+    });
+    this.pool.on('error', (err) => {
+      console.error('PostgreSQL pool idle client error:', err.message);
+    });
   }
 
   async query<T extends pg.QueryResultRow = pg.QueryResultRow>(

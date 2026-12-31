@@ -154,7 +154,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       env.STELLAR_NETWORK_PASSPHRASE ?? 'Test SDF Network ; September 2015',
     stellarRpcUrl: env.STELLAR_RPC_URL ?? 'https://soroban-testnet.stellar.org',
     databaseUrl:
-      env.DATABASE_URL ?? 'postgres://omnibus:omnibus@127.0.0.1:5432/omnibus',
+      env.DATABASE_URL_UNPOOLED ||
+      env.DATABASE_URL ||
+      env.POSTGRES_URL_NON_POOLING ||
+      env.POSTGRES_URL ||
+      'postgres://omnibus:omnibus@127.0.0.1:5432/omnibus',
     vaultContractId: env.VAULT_CONTRACT_ID ?? '',
     sacContractId:
       env.SAC_CONTRACT_ID ??

@@ -4,334 +4,503 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <title>OmniMux — Protocol 30 Omnibus Vault Console</title>
-    <link rel="stylesheet" href="/styles.css" />
+    <title>OmniMux — Programmable Omnibus Infrastructure on Stellar Protocol 30</title>
+    <link rel="stylesheet" href="/landing.css" />
   </head>
   <body>
-    <header class="topbar">
-      <div class="topbar-inner">
-        <div class="brand">
-          <!-- Custom geometric mark: three W... virtual vectors converging into one C... vault node -->
-          <svg
-            class="brand-mark"
-            width="28"
-            height="28"
-            viewBox="0 0 28 28"
-            fill="none"
-            aria-hidden="true"
-          >
-            <rect x="0.75" y="0.75" width="26.5" height="26.5" rx="6" stroke="currentColor" stroke-width="1.25" opacity="0.22" />
+    <header class="site-header">
+      <div class="frame header-inner">
+        <a href="/" class="brand-lockup" aria-label="OmniMux home">
+          <svg class="brand-mark" width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+            <rect x="0.75" y="0.75" width="26.5" height="26.5" rx="6" stroke="currentColor" stroke-width="1.25" opacity="0.24" />
             <circle cx="7" cy="8" r="1.75" fill="currentColor" opacity="0.55" />
             <circle cx="7" cy="14" r="1.75" fill="currentColor" opacity="0.55" />
             <circle cx="7" cy="20" r="1.75" fill="currentColor" opacity="0.55" />
-            <path d="M8.75 8L17.5 14M8.75 14H17.5M8.75 20L17.5 14" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" opacity="0.7" />
+            <path d="M8.75 8L17.5 14M8.75 14H17.5M8.75 20L17.5 14" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" opacity="0.72" />
             <rect x="17.75" y="10.75" width="6.5" height="6.5" rx="1.75" fill="currentColor" />
           </svg>
-          <div class="brand-identity">
-            <div class="brand-row">
-              <h1 class="brand-title">OmniMux</h1>
-              <span class="brand-sep" aria-hidden="true">/</span>
-              <span class="brand-scope">Protocol 30 Omnibus</span>
-              <span id="vault-status-badge" class="status-pill status-neutral">
-                <span class="status-dot" aria-hidden="true"></span>
-                <span>Loading</span>
-              </span>
-            </div>
-          </div>
-        </div>
+          <span class="brand-name">OmniMux</span>
+        </a>
 
-        <nav class="topbar-actions" aria-label="Vault operations">
-          <button type="button" id="btn-theme" class="btn btn-ghost btn-icon" title="Switch color theme" aria-label="Switch color theme">
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="#deriver">CAP-84 Deriver</a>
+          <a href="#architecture">Architecture</a>
+          <a href="#post-quantum">Post-Quantum</a>
+          <a href="#benchmarks">Benchmarks</a>
+          <a href="https://github.com/Marcos-sxt/omnimux" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </nav>
+
+        <div class="header-actions">
+          <button type="button" id="btn-theme" class="btn-icon" title="Switch color theme" aria-label="Switch color theme">
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4" />
               <path d="M8 2a6 6 0 0 1 0 12V2z" fill="currentColor" />
             </svg>
           </button>
-          <button type="button" id="btn-api-key" class="btn btn-secondary" title="Optional role-scoped X-API-Key">API key</button>
-          <button type="button" id="btn-refresh" class="btn btn-secondary">Refresh</button>
-          <button type="button" id="btn-ingest" class="btn btn-secondary">Ingest</button>
-          <button type="button" id="btn-reconcile" class="btn btn-primary">Reconcile</button>
-          <button type="button" id="btn-pause-toggle" class="btn btn-danger-outline">Pause</button>
-          <button type="button" id="btn-unpause-pq" class="btn btn-primary" hidden>PQ Unpause</button>
-        </nav>
+          <a href="/console" class="btn btn-primary">Open Console</a>
+        </div>
       </div>
     </header>
 
-    <main class="container">
-      <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
-
-      <!-- Protocol telemetry bar: single hairline-divided container, zero nested boxes -->
-      <section class="telemetry-strip" aria-label="Vault protocol telemetry">
-        <div class="telemetry-cell">
-          <span class="meta-label">Vault contract (C…)</span>
-          <div class="meta-inline">
-            <a id="vault-contract-link" class="mono meta-link" href="#" target="_blank" rel="noopener noreferrer">—</a>
-            <button type="button" id="btn-copy-vault" class="btn-inline" hidden>Copy</button>
+    <main>
+      <!-- Hero: The product performs directly in the first viewport -->
+      <section class="hero-band">
+        <div class="frame hero-grid">
+          <div class="hero-copy">
+            <h1 class="hero-title" data-reveal>One vault.<br />One million addresses.</h1>
+            <p class="hero-lead" data-reveal>
+              Programmable omnibus custody on Stellar Protocol 30. Derive unlimited multi-asset CAP-84
+              deposit addresses at zero on-chain cost, governed by native FIPS 204 ML-DSA-44
+              post-quantum signatures with zero classical admin bypass.
+            </p>
+            <div class="hero-cta" data-reveal>
+              <a href="/console" class="btn btn-primary btn-lg">Open Operations Console</a>
+              <a
+                id="hero-explorer-link"
+                href="https://stellar.expert/explorer/testnet/contract/CCGDI2FRMFGFESIZYPYPTDLSYNJRAMSCZ7XJ5YHAGBAAILCCF4BSLQZD"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn-secondary btn-lg"
+              >
+                Inspect Testnet Vault
+              </a>
+            </div>
+            <p class="hero-facts" data-reveal>
+              Stellar Protocol 30.0.1 · CAP-84 Muxed Contracts + ML-DSA-44 · 34 automated tests passing
+            </p>
           </div>
-        </div>
-        <div class="telemetry-cell">
-          <span class="meta-label">Network &amp; checkpoint</span>
-          <span id="vault-network-ledger" class="mono meta-value">—</span>
-        </div>
-        <div class="telemetry-cell">
-          <span class="meta-label">Roles &amp; cold allowlist</span>
-          <span id="vault-roles" class="mono meta-value">—</span>
-        </div>
-        <div class="telemetry-cell">
-          <span class="meta-label">Post-quantum governance</span>
-          <span id="vault-pq-status" class="meta-value">—</span>
-        </div>
-      </section>
 
-      <!-- Primary Answer Block: Vault Balances, Liquidity Composition & On-Chain Policies -->
-      <section aria-labelledby="assets-heading" class="section">
-        <div class="section-header">
-          <div>
-            <h2 id="assets-heading">Vault balances &amp; on-chain policies</h2>
-            <p class="section-sub">On-chain SAC reserves reconciled against the append-only PostgreSQL ledger.</p>
-          </div>
-          <span id="last-updated-stamp" class="meta-stamp">—</span>
-        </div>
-        <div id="asset-cards" class="asset-grid">
-          <article class="asset-panel skeleton-panel" aria-busy="true">
-            <div class="skeleton-line w-28"></div>
-            <div class="skeleton-line h-lg w-40"></div>
-            <div class="skeleton-line w-full"></div>
-          </article>
-          <article class="asset-panel skeleton-panel" aria-busy="true">
-            <div class="skeleton-line w-28"></div>
-            <div class="skeleton-line h-lg w-40"></div>
-            <div class="skeleton-line w-full"></div>
-          </article>
-        </div>
-      </section>
+          <!-- Live working protocol fragment (data-ui): populated directly from /v1/vault & /v1/health -->
+          <div class="hero-stage" data-reveal>
+            <div class="live-vault-widget" data-ui aria-label="Live Testnet OmnibusVault telemetry">
+              <div class="lv-head">
+                <div class="lv-id-group">
+                  <span class="lv-title">OmnibusVault</span>
+                  <a
+                    id="lv-contract"
+                    class="lv-addr"
+                    href="https://stellar.expert/explorer/testnet/contract/CCGDI2FRMFGFESIZYPYPTDLSYNJRAMSCZ7XJ5YHAGBAAILCCF4BSLQZD"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    CCGDI2…BSLQZD
+                  </a>
+                </div>
+                <span id="lv-status" class="lv-pill lv-pill-ok">
+                  <span class="lv-dot" aria-hidden="true"></span>
+                  <span>Active · Testnet</span>
+                </span>
+              </div>
 
-      <!-- Beneficiaries & CAP-84 Virtual Accounts -->
-      <section aria-labelledby="beneficiaries-heading" class="section">
-        <div class="section-header">
-          <div>
-            <h2 id="beneficiaries-heading">
-              Beneficiaries &amp; CAP-84 addresses <span id="beneficiaries-count" class="count-inline"></span>
-            </h2>
-            <p class="section-sub">Dedicated off-chain W… deposit addresses routing multiple SAC assets into one shared vault.</p>
-          </div>
-          <div class="section-actions">
-            <button type="button" id="btn-open-beneficiary" class="btn btn-primary">New beneficiary</button>
-          </div>
-        </div>
+              <div class="lv-assets" id="lv-assets">
+                <div class="lv-asset-row">
+                  <div class="lv-asset-top">
+                    <span class="lv-asset-code">XLM</span>
+                    <span class="lv-asset-bal">115 <span class="lv-unit">XLM</span></span>
+                  </div>
+                  <div class="lv-bar" aria-hidden="true">
+                    <span class="lv-bar-avail" style="width: 91.3%"></span>
+                    <span class="lv-bar-warn" style="width: 8.7%"></span>
+                  </div>
+                  <div class="lv-asset-meta">
+                    <span>Available 105 · Quarantine 10</span>
+                    <span class="lv-ok-text">0 divergence</span>
+                  </div>
+                </div>
 
-        <div tabindex="0" role="region" aria-labelledby="beneficiaries-caption" class="panel table-wrapper">
-          <table class="data-table beneficiaries-table">
-            <caption id="beneficiaries-caption" class="sr-only">Beneficiaries and CAP-84 virtual accounts</caption>
-            <thead id="beneficiaries-thead">
-              <tr>
-                <th scope="col">Beneficiary</th>
-                <th scope="col" class="num">Muxed ID</th>
-                <th scope="col">Deposit address (W…)</th>
-                <th scope="col" class="col-actions">Actions</th>
-              </tr>
-            </thead>
-            <tbody id="beneficiaries-tbody">
-              <tr><td colspan="4" class="empty-cell">Loading beneficiaries…</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+                <div class="lv-asset-row">
+                  <div class="lv-asset-top">
+                    <span class="lv-asset-code">tUSDC</span>
+                    <span class="lv-asset-bal">100 <span class="lv-unit">tUSDC</span></span>
+                  </div>
+                  <div class="lv-bar" aria-hidden="true">
+                    <span class="lv-bar-avail" style="width: 100%"></span>
+                  </div>
+                  <div class="lv-asset-meta">
+                    <span>Available 100 · Quarantine 0</span>
+                    <span class="lv-ok-text">0 divergence</span>
+                  </div>
+                </div>
+              </div>
 
-      <!-- Operations Queues: Quarantine & Reconciliation Alerts -->
-      <div class="split-grid">
-        <section aria-labelledby="unassigned-heading" class="section">
-          <div class="section-header">
-            <div>
-              <h2 id="unassigned-heading">
-                Unassigned deposits quarantine <span id="unassigned-count" class="count-inline"></span>
-              </h2>
-              <p class="section-sub">Direct transfers to C… or unrecognized muxed IDs awaiting manual attribution.</p>
+              <div class="lv-footer">
+                <div class="lv-gov">
+                  <span id="lv-pq-label" class="lv-pill lv-pill-ok">
+                    <span class="lv-dot" aria-hidden="true"></span>
+                    <span>ML-DSA-44 · Zero bypass</span>
+                  </span>
+                  <span id="lv-ledger" class="lv-ledger">Synced with live API</span>
+                </div>
+                <a href="/console" class="lv-enter">Enter console →</a>
+              </div>
             </div>
           </div>
-          <div tabindex="0" role="region" aria-labelledby="unassigned-caption" class="panel table-wrapper">
-            <table class="data-table unassigned-table">
-              <caption id="unassigned-caption" class="sr-only">Unassigned deposits awaiting review</caption>
+        </div>
+      </section>
+
+      <!-- Live Interactive Section: CAP-84 W... Address Deriver -->
+      <section id="deriver" class="band band-tinted">
+        <div class="frame split-5-7">
+          <div class="col-copy" data-reveal>
+            <h2>Derive any W… address</h2>
+            <p class="body-copy">
+              Every customer receives an isolated Stellar CAP-84 deposit address without deploying a
+              contract, locking base reserves, or paying rent. Any Stellar Asset Contract (XLM, USDC,
+              EURC, or tokenized treasuries) sent to a <code>W…</code> address credits the shared
+              vault <code>C…</code> and emits <code>to_muxed_id</code> for deterministic ledger attribution.
+            </p>
+            <p class="body-note">
+              Try any 64-bit integer below. This runs the exact SEP-23 / CRC16-XModem encoder in your
+              browser against the active Testnet vault.
+            </p>
+          </div>
+
+          <div class="deriver-widget" data-ui data-reveal>
+            <div class="dw-top">
+              <label class="dw-label" for="muxed-id-input">Beneficiary uint64 muxed_id</label>
+              <div class="dw-presets" role="group" aria-label="Example muxed IDs">
+                <button type="button" class="dw-preset" data-preset="1001">#1001 Alice</button>
+                <button type="button" class="dw-preset" data-preset="1002">#1002 Bruno</button>
+                <button type="button" class="dw-preset" data-preset="50000">#50000</button>
+                <button type="button" class="dw-preset" data-preset="18446744073709551615">2⁶⁴ − 1</button>
+              </div>
+            </div>
+
+            <div class="dw-input-row">
+              <input
+                id="muxed-id-input"
+                type="text"
+                inputmode="numeric"
+                value="1001"
+                autocomplete="off"
+                spellcheck="false"
+                aria-describedby="dw-error"
+              />
+              <span class="dw-cost">0 XLM deploy cost</span>
+            </div>
+            <p id="dw-error" class="dw-error" role="alert" hidden></p>
+
+            <div class="dw-output-block">
+              <div class="dw-output-head">
+                <span class="dw-label">Derived CAP-84 deposit address (W…)</span>
+                <button type="button" id="btn-copy-derived" class="dw-copy-btn">Copy address</button>
+              </div>
+              <code id="derived-w-output" class="dw-w-address">
+                WCGDI2FRMFGFESIZYPYPTDLSYNJRAMSCZ7XJ5YHAGBAAILCCF4BSKAAAAAAAAAAD5FY3C
+              </code>
+            </div>
+
+            <div class="dw-anatomy">
+              <div class="dw-anat-item">
+                <span class="dw-anat-k">Version byte</span>
+                <code class="dw-anat-v">0xb0 (W)</code>
+              </div>
+              <div class="dw-anat-item">
+                <span class="dw-anat-k">Base vault (32B)</span>
+                <code id="dw-base-vault" class="dw-anat-v">CCGDI2…BSLQZD</code>
+              </div>
+              <div class="dw-anat-item">
+                <span class="dw-anat-k">uint64 BE (8B)</span>
+                <code id="dw-id-hex" class="dw-anat-v">00000000000003e9</code>
+              </div>
+              <div class="dw-anat-item">
+                <span class="dw-anat-k">Checksum (2B)</span>
+                <code id="dw-crc-hex" class="dw-anat-v">CRC16-XModem</code>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Architecture: 3 clean protocol layers -->
+      <section id="architecture" class="band">
+        <div class="frame">
+          <div class="section-intro" data-reveal>
+            <h2>Three layers of custody</h2>
+            <p class="body-copy">
+              OmniMux separates high-throughput deposit routing, on-chain Soroban risk controls, and
+              auditable double-entry accounting so a compromised hot key can never drain pooled liquidity.
+            </p>
+          </div>
+
+          <div class="arch-list">
+            <article class="arch-row" data-reveal>
+              <div class="arch-left">
+                <h3>Off-chain CAP-84 routing</h3>
+                <p class="body-copy">
+                  A lock-free PostgreSQL sequence allocates monotonic <code>uint64</code> IDs and encodes
+                  <code>W…</code> addresses off-chain. The same beneficiary address accepts XLM, tUSDC,
+                  and any regulated Stellar Asset Contract simultaneously.
+                </p>
+              </div>
+              <div class="arch-right" data-ui>
+                <div class="mini-flow">
+                  <div class="mf-node">
+                    <span class="mf-k">Deposit input</span>
+                    <code>W… (muxed_id #1001)</code>
+                  </div>
+                  <span class="mf-arrow" aria-hidden="true">→</span>
+                  <div class="mf-node">
+                    <span class="mf-k">SAC event</span>
+                    <code>to_muxed_id: 1001n</code>
+                  </div>
+                  <span class="mf-arrow" aria-hidden="true">→</span>
+                  <div class="mf-node">
+                    <span class="mf-k">Postgres ledger</span>
+                    <code>BENEFICIARY_AVAILABLE</code>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <article class="arch-row" data-reveal>
+              <div class="arch-left">
+                <h3>Programmable Soroban vault</h3>
+                <p class="body-copy">
+                  Deployed via atomic Protocol 30 <code>__constructor</code> with zero <code>unsafe</code>
+                  Rust. Tier-1 hot payouts are bounded by per-tx and fixed-window caps; Tier-2 payouts
+                  require native <code>ml_dsa_44_verify</code>; cold sweeps obey per-window limits and
+                  strict role separation.
+                </p>
+              </div>
+              <div class="arch-right" data-ui>
+                <div class="mini-policy-grid">
+                  <div>
+                    <span class="mf-k">Tier-1 hot cap</span>
+                    <strong>50 XLM / tx · 80 / hr</strong>
+                  </div>
+                  <div>
+                    <span class="mf-k">Tier-2 ML-DSA-44</span>
+                    <strong>200 XLM / tx (dual-control)</strong>
+                  </div>
+                  <div>
+                    <span class="mf-k">Cold wallet sweep</span>
+                    <strong>50 XLM / hr (allowlisted)</strong>
+                  </div>
+                  <div>
+                    <span class="mf-k">Anti-replay TTL</span>
+                    <strong>Temporary storage (bounded)</strong>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <article class="arch-row" data-reveal>
+              <div class="arch-left">
+                <h3>Double-entry ledger and circuit breaker</h3>
+                <p class="body-copy">
+                  Append-only integer accounting (<code>NUMERIC(38,0)</code>, zero floats) tracks vault
+                  assets, available and reserved liabilities, cold replenishments, and regulated
+                  <code>clawback</code>/<code>burn</code> events. Advisory-locked reconciliation cross-checks
+                  in-flight deposits and withdrawals before firing <code>guardian</code> <code>pause()</code>
+                  on any true shortfall.
+                </p>
+              </div>
+              <div class="arch-right" data-ui>
+                <div class="mini-recon">
+                  <div class="mr-row">
+                    <span>Positive surplus (1-stroop DoS)</span>
+                    <span class="lv-pill lv-pill-neutral">Re-ingest double-check</span>
+                  </div>
+                  <div class="mr-row">
+                    <span>Simultaneous deposit + withdrawal</span>
+                    <span class="lv-pill lv-pill-ok">2-pass symmetric settle</span>
+                  </div>
+                  <div class="mr-row">
+                    <span>Confirmed negative shortfall</span>
+                    <span class="lv-pill lv-pill-danger">Immediate guardian pause()</span>
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Post-Quantum Governance Matrix -->
+      <section id="post-quantum" class="band band-tinted">
+        <div class="frame">
+          <div class="section-intro" data-reveal>
+            <h2>Zero classical key bypass</h2>
+            <p class="body-copy">
+              Once a 1,312-byte FIPS 204 ML-DSA-44 verifying key is active, classical Ed25519
+              <code>admin</code> permissions shrink strictly to defensive actions. Every policy
+              relaxation, role rotation, cold wallet change, or emergency unpause requires a
+              network-bound post-quantum signature.
+            </p>
+          </div>
+
+          <div class="matrix-wrap" data-ui data-reveal>
+            <table class="protocol-table">
+              <caption class="sr-only">Post-quantum governance enforcement matrix</caption>
               <thead>
                 <tr>
-                  <th scope="col">Amount</th>
-                  <th scope="col">Reason</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Transaction</th>
-                  <th scope="col" class="col-actions">Action</th>
+                  <th scope="col">Governance action</th>
+                  <th scope="col">Classical Ed25519 admin only</th>
+                  <th scope="col">Admin + ML-DSA-44 signature</th>
+                  <th scope="col">Contract method</th>
                 </tr>
               </thead>
-              <tbody id="unassigned-tbody">
-                <tr><td colspan="5" class="empty-cell">No unassigned deposits.</td></tr>
-              </tbody>
-            </table>
-            <div class="panel-foot">
-              <span id="unassigned-foot">Direct C… deposits are quarantined until assigned.</span>
-            </div>
-          </div>
-        </section>
-
-        <section aria-labelledby="alerts-heading" class="section">
-          <div class="section-header">
-            <div>
-              <h2 id="alerts-heading">
-                Reconciliation &amp; circuit breaker log <span id="alerts-count" class="count-inline"></span>
-              </h2>
-              <p class="section-sub">Advisory-locked symmetric checks: double-check on surplus, immediate pause on shortfall.</p>
-            </div>
-          </div>
-          <div tabindex="0" role="region" aria-labelledby="alerts-caption" class="panel table-wrapper">
-            <table class="data-table alerts-table">
-              <caption id="alerts-caption" class="sr-only">Reconciliation divergence and regulated event log</caption>
-              <thead>
+              <tbody>
                 <tr>
-                  <th scope="col">Severity</th>
-                  <th scope="col" class="num">Delta</th>
-                  <th scope="col">Action</th>
-                  <th scope="col">Details</th>
+                  <th scope="row">Raise payout or cold sweep caps</th>
+                  <td><span class="lv-pill lv-pill-danger">Blocked · PqApprovalRequired</span></td>
+                  <td><span class="lv-pill lv-pill-ok">Allowed · network_id bound</span></td>
+                  <td><code>configure_asset_pq</code></td>
                 </tr>
-              </thead>
-              <tbody id="alerts-tbody">
-                <tr><td colspan="4" class="empty-cell">No divergence alerts recorded.</td></tr>
+                <tr>
+                  <th scope="row">Enable a new Stellar Asset Contract</th>
+                  <td><span class="lv-pill lv-pill-danger">Blocked · PqApprovalRequired</span></td>
+                  <td><span class="lv-pill lv-pill-ok">Allowed · network_id bound</span></td>
+                  <td><code>configure_asset_pq</code></td>
+                </tr>
+                <tr>
+                  <th scope="row">Rotate operator or guardian roles</th>
+                  <td><span class="lv-pill lv-pill-danger">Blocked · PqApprovalRequired</span></td>
+                  <td><span class="lv-pill lv-pill-ok">Allowed · role-separated</span></td>
+                  <td><code>set_roles_pq</code></td>
+                </tr>
+                <tr>
+                  <th scope="row">Redirect allowlisted cold wallet</th>
+                  <td><span class="lv-pill lv-pill-danger">Blocked · PqApprovalRequired</span></td>
+                  <td><span class="lv-pill lv-pill-ok">Allowed · distinct from op</span></td>
+                  <td><code>set_cold_wallet_pq</code></td>
+                </tr>
+                <tr>
+                  <th scope="row">Rotate or remove PQ treasury key</th>
+                  <td><span class="lv-pill lv-pill-danger">Blocked · PqApprovalRequired</span></td>
+                  <td><span class="lv-pill lv-pill-ok">Allowed · current PQ key</span></td>
+                  <td><code>rotate_pq_treasury_key_pq</code></td>
+                </tr>
+                <tr>
+                  <th scope="row">Unpause after circuit breaker</th>
+                  <td><span class="lv-pill lv-pill-danger">Blocked · PqApprovalRequired</span></td>
+                  <td><span class="lv-pill lv-pill-ok">Allowed · offline pq-sign</span></td>
+                  <td><code>unpause_pq</code></td>
+                </tr>
+                <tr>
+                  <th scope="row">Emergency pause or lower caps</th>
+                  <td><span class="lv-pill lv-pill-ok">Allowed · fast containment</span></td>
+                  <td><span class="lv-pill lv-pill-neutral">Not required (tightening)</span></td>
+                  <td><code>pause</code> / <code>configure_asset</code></td>
+                </tr>
               </tbody>
             </table>
           </div>
-        </section>
-      </div>
-
-      <footer class="footer">
-        <p>
-          <strong>Custodial omnibus model:</strong> <code>W…</code> addresses identify logical beneficiaries off-chain and do not grant independent on-chain custody or signing authority.
-        </p>
-        <div class="footer-links">
-          <a href="/v1/openapi.json" target="_blank" rel="noopener noreferrer">OpenAPI 3.1</a>
-          <span aria-hidden="true">·</span>
-          <a href="/v1/health" target="_blank" rel="noopener noreferrer">Health JSON</a>
         </div>
-      </footer>
+      </section>
+
+      <!-- Benchmarks & Verifiable Testnet Proof -->
+      <section id="benchmarks" class="band">
+        <div class="frame">
+          <div class="section-intro" data-reveal>
+            <h2>Measured on Stellar Testnet</h2>
+            <p class="body-copy">
+              Every figure below comes from an automated clean-clone run with a fresh PostgreSQL 18
+              volume and the prebuilt Protocol 30 WASM binary.
+            </p>
+          </div>
+
+          <div class="metrics-strip" data-ui data-reveal>
+            <div class="metric-cell">
+              <span class="metric-val">569,301</span>
+              <span class="metric-label">CAP-84 addresses / sec (1M in 1.76s, 0 XLM)</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-val">0.043 ms</span>
+              <span class="metric-label">PostgreSQL 18 p50 lookup on 10k persisted rows</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-val">34 / 34</span>
+              <span class="metric-label">Rust, TS unit, Postgres race, and HTTP E2E tests</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-val">23.4 KB</span>
+              <span class="metric-label">Optimized reproducible Soroban Protocol 30 WASM</span>
+            </div>
+          </div>
+
+          <div class="proof-links" data-ui data-reveal>
+            <a
+              href="https://stellar.expert/explorer/testnet/contract/CCGDI2FRMFGFESIZYPYPTDLSYNJRAMSCZ7XJ5YHAGBAAILCCF4BSLQZD"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="proof-item"
+            >
+              <span class="proof-name">OmnibusVault contract</span>
+              <code>CCGDI2…BSLQZD ↗</code>
+            </a>
+            <a
+              href="https://stellar.expert/explorer/testnet/tx/b687dd1347858124578af13992fbf2ef77352134136616667b31ea97d3147eb8"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="proof-item"
+            >
+              <span class="proof-name">PQ governance policy tx</span>
+              <code>b687dd…3147eb8 ↗</code>
+            </a>
+            <a
+              href="https://stellar.expert/explorer/testnet/tx/beda1751cfe1ecf0a340dc83a3d33935ba3c0980b6f9b7111985a7972128953e"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="proof-item"
+            >
+              <span class="proof-name">Tier-2 ML-DSA-44 payout tx</span>
+              <code>beda17…128953e ↗</code>
+            </a>
+            <a
+              href="https://stellar.expert/explorer/testnet/tx/e23fb5b68224c1b1d4452f140637d1f890aa4783dd700ded440daee4bca44145"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="proof-item"
+            >
+              <span class="proof-name">Offline ML-DSA-44 unpause tx</span>
+              <code>e23fb5…bca44145 ↗</code>
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- Final CTA: First step, already open -->
+      <section class="band band-tinted cta-band">
+        <div class="frame cta-grid" data-reveal>
+          <div>
+            <h2>Run in one command</h2>
+            <p class="body-copy">
+              Requires only Node.js 22+ and Docker. The prebuilt reproducible Soroban WASM is
+              included, so no Rust or Stellar CLI setup is needed to evaluate on Testnet.
+            </p>
+          </div>
+          <div class="cta-box" data-ui>
+            <div class="cmd-row">
+              <code id="cmd-demo">pnpm install &amp;&amp; pnpm demo:all --fresh --serve</code>
+              <button type="button" id="btn-copy-cmd" class="dw-copy-btn">Copy</button>
+            </div>
+            <div class="cta-buttons">
+              <a href="/console" class="btn btn-primary btn-lg">Launch Operations Console</a>
+              <a href="/v1/openapi.json" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg">OpenAPI 3.1 Spec</a>
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
 
-    <!-- Native modal dialog: Create Beneficiary -->
-    <dialog id="dialog-beneficiary" aria-labelledby="dialog-ben-title" closedby="any">
-      <div class="dialog-body">
-        <h1 id="dialog-ben-title">Provision beneficiary (W…)</h1>
-        <p class="dialog-sub">Allocates a lock-free <code>uint64</code> muxed ID and derives a CAP-84 deposit address off-chain at 0 XLM.</p>
-        <form id="form-beneficiary" class="dialog-form">
-          <label class="field">
-            <span>External reference</span>
-            <input type="text" name="externalRef" placeholder="diana-01" maxlength="80" required autofocus />
-          </label>
-          <label class="field">
-            <span>Display name</span>
-            <input type="text" name="displayName" placeholder="Diana Costa" maxlength="120" required />
-          </label>
-          <div class="dialog-actions">
-            <button type="button" class="btn btn-secondary" data-close-dialog="dialog-beneficiary">Cancel</button>
-            <button type="submit" class="btn btn-primary">Create virtual account</button>
-          </div>
-        </form>
-      </div>
-    </dialog>
-
-    <!-- Native modal dialog: Live Testnet Deposit -->
-    <dialog id="dialog-deposit" aria-labelledby="dialog-dep-title" closedby="any">
-      <div class="dialog-body">
-        <h1 id="dialog-dep-title">Send live Testnet deposit (CAP-84)</h1>
-        <p id="dep-subtitle" class="dialog-sub"></p>
-        <form id="form-deposit" class="dialog-form">
-          <input type="hidden" name="wAddress" />
-          <label class="field">
-            <span>Asset</span>
-            <select name="assetCode" id="dep-asset-select"></select>
-          </label>
-          <label class="field">
-            <span>Amount</span>
-            <input type="number" name="amountHuman" step="0.0000001" min="0.0000001" value="25" required autofocus />
-          </label>
-          <div class="dialog-actions">
-            <button type="button" class="btn btn-secondary" data-close-dialog="dialog-deposit">Cancel</button>
-            <button type="submit" class="btn btn-primary" id="btn-submit-deposit">Send Testnet transaction</button>
-          </div>
-        </form>
-      </div>
-    </dialog>
-
-    <!-- Native modal dialog: Request Withdrawal -->
-    <dialog id="dialog-withdraw" aria-labelledby="dialog-wd-title" closedby="any">
-      <div class="dialog-body">
-        <h1 id="dialog-wd-title">Request programmable payout</h1>
-        <p id="wd-subtitle" class="dialog-sub"></p>
-        <form id="form-withdraw" class="dialog-form">
-          <input type="hidden" name="beneficiaryId" />
-          <label class="field">
-            <span>Asset</span>
-            <select name="assetCode" id="wd-asset-select"></select>
-          </label>
-          <label class="field">
-            <span>Destination Stellar address (G… or C…)</span>
-            <input type="text" name="destinationAddress" placeholder="G..." required autofocus />
-          </label>
-          <label class="field">
-            <span>Amount</span>
-            <input type="number" name="amountHuman" step="0.0000001" min="0.0000001" placeholder="10" required />
-          </label>
-          <label class="field">
-            <span>Idempotency-Key</span>
-            <input type="text" name="idempotencyKey" maxlength="128" required />
-          </label>
-          <label class="checkbox-field">
-            <input type="checkbox" name="tier2PqApproved" />
-            <span>Sign as Tier-2 high-value payout (Protocol 30 ML-DSA-44 post-quantum dual-control)</span>
-          </label>
-          <div class="dialog-actions">
-            <button type="button" class="btn btn-secondary" data-close-dialog="dialog-withdraw">Cancel</button>
-            <button type="submit" class="btn btn-primary" id="btn-submit-withdraw">Submit payout</button>
-          </div>
-        </form>
-      </div>
-    </dialog>
-
-    <!-- Native modal dialog: Assign Unassigned Deposit -->
-    <dialog id="dialog-assign" aria-labelledby="dialog-assign-title" closedby="any">
-      <div class="dialog-body">
-        <h1 id="dialog-assign-title">Assign unassigned deposit</h1>
-        <p id="assign-subtitle" class="dialog-sub"></p>
-        <form id="form-assign" class="dialog-form">
-          <input type="hidden" name="unassignedId" />
-          <label class="field">
-            <span>Target beneficiary</span>
-            <select name="beneficiaryId" id="assign-beneficiary-select" required autofocus></select>
-          </label>
-          <div class="dialog-actions">
-            <button type="button" class="btn btn-secondary" data-close-dialog="dialog-assign">Cancel</button>
-            <button type="submit" class="btn btn-primary">Post double-entry transfer</button>
-          </div>
-        </form>
-      </div>
-    </dialog>
-
-    <!-- Native modal dialog: Optional Role API Key -->
-    <dialog id="dialog-apikey" aria-labelledby="dialog-apikey-title" closedby="any">
-      <div class="dialog-body">
-        <h1 id="dialog-apikey-title">Configure role API key</h1>
-        <p class="dialog-sub">
-          Optional for local demo. Stored in <code>sessionStorage</code> for this tab and attached as
-          <code>X-API-Key</code> on mutating requests when role guards are enabled.
+    <footer class="site-footer">
+      <div class="frame footer-inner">
+        <p>
+          <strong>OmniMux</strong> · Custodial omnibus reference infrastructure on Stellar Protocol 30.
+          <code>W…</code> addresses identify logical beneficiaries off-chain.
         </p>
-        <form id="form-apikey" class="dialog-form">
-          <label class="field">
-            <span>X-API-Key</span>
-            <input type="password" name="apiKey" autocomplete="off" placeholder="Leave blank to clear" autofocus />
-          </label>
-          <div class="dialog-actions">
-            <button type="button" id="btn-clear-apikey" class="btn btn-secondary">Clear</button>
-            <button type="button" class="btn btn-secondary" data-close-dialog="dialog-apikey">Cancel</button>
-            <button type="submit" class="btn btn-primary">Save for session</button>
-          </div>
-        </form>
+        <div class="footer-links">
+          <a href="/console">Operations Console</a>
+          <span aria-hidden="true">·</span>
+          <a href="/v1/openapi.json" target="_blank" rel="noopener noreferrer">OpenAPI</a>
+          <span aria-hidden="true">·</span>
+          <a href="https://github.com/Marcos-sxt/omnimux" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
       </div>
-    </dialog>
+    </footer>
 
-    <script type="module" src="/app.js"></script>
+    <script type="module" src="/landing.js"></script>
   </body>
 </html>

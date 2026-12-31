@@ -279,7 +279,20 @@ code,
 .brand {
   display: flex;
   align-items: center;
+  gap: 8px;
+}
+
+.brand-home-link {
+  display: inline-flex;
+  align-items: center;
   gap: 10px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.brand-home-link:hover {
+  text-decoration: none;
+  opacity: 0.85;
 }
 
 .brand-mark {
@@ -298,6 +311,13 @@ code,
   font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.02em;
+  margin: 0;
+}
+
+.brand-scope-h1 {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
   margin: 0;
 }
 

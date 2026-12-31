@@ -11,7 +11,7 @@ pnpm install
 pnpm demo:all --fresh --serve
 ```
 
-The Operations Console Web UI + REST API will be live at `http://127.0.0.1:3000/` (OpenAPI 3.1 spec at `http://127.0.0.1:3000/v1/openapi.json`).
+The Protocol Landing Page is live at `http://127.0.0.1:3000/`, the Operations Console Web UI at `http://127.0.0.1:3000/console`, and the OpenAPI 3.1 spec at `http://127.0.0.1:3000/v1/openapi.json`.
 
 ## Prerequisites
 
@@ -56,7 +56,7 @@ pnpm benchmark
 
 - `contracts/omnibus-vault/` — Soroban Rust contract (`soroban-sdk 30.1.0`, zero `unsafe`): atomic `__constructor`, PQ-enforced governance (`configure_asset_pq`, `set_roles_pq`, `set_cold_wallet_pq`, `rotate_pq_treasury_key_pq`, `unpause_pq`), tightening-only classical `configure_asset`, `pause`, `payout`, `payout_pq_approved` (Tier-2 ML-DSA-44), and rate-limited `sweep_to_cold`. Prebuilt WASM in `artifacts/`.
 - `packages/shared/` — CAP-84 `W...` codec (`muxed.ts`), FIPS 204 ML-DSA-44 signer (`pq.ts`), CAP-67/CAP-84 SAC parser incl. `clawback`/`burn` (`event-parser.ts`), double-entry PostgreSQL ledger (`ledger.service.ts`), lock-free sequence virtual accounts, safe-pagination ingestion, withdrawal state machine, DoS-safe reconciliation.
-- `apps/api/` — NestJS REST API (`/v1/*`, `/v1/openapi.json`, `/v1/demo/deposit`) + hardened Operations Console Web UI (`apps/api/public/`, served at `/`).
+- `apps/api/` — NestJS REST API (`/v1/*`, `/v1/openapi.json`, `/v1/demo/deposit`) + minimalist Protocol Landing Page with live CAP-84 `W...` deriver (`/`) and Operations Console Web UI (`/console`) in `apps/api/public/`.
 - `apps/worker/` — Standalone ingestion, pending-withdrawal recovery, and DoS-safe reconciliation worker.
 - `apps/cli/` — Operations CLI (`demo`, `benchmark`, `vault status`, `balances`, `beneficiary create`, `withdraw [--pq] [--pq-sig]`, `pq-sign <unpause|payout>`, `reconcile`, `pause`, `unpause`, `unpause-pq`).
 - `docs/` — `PRD.md`, `SPEC.md`, `BACKLOG.md`, `protocol-spike.md`, `demo-evidence.json`, `screenshots/`.

@@ -45,7 +45,7 @@ Stellar crossed **\$18.5B/month in payment volume** and **\$5B+ in tokenized rea
 
 ### One-Command Demo (Stellar Testnet)
 
-Clone, install, and run **one command** to start PostgreSQL 18, compile TypeScript, deploy a fresh Protocol 30 multi-asset + ML-DSA-44 `OmnibusVault` on Testnet, execute real CAP-84 deposits, Tier-1/Tier-2 ML-DSA-44 payouts, cold sweep, shortfall circuit breaker, post-quantum recovery, and the scale benchmarks—and launch the Operations Console at `http://127.0.0.1:3000/`:
+Clone, install, and run **one command** to start PostgreSQL 18, compile TypeScript, deploy a fresh Protocol 30 multi-asset + ML-DSA-44 `OmnibusVault` on Testnet, execute real CAP-84 deposits, Tier-1/Tier-2 ML-DSA-44 payouts, cold sweep, shortfall circuit breaker, post-quantum recovery, and the scale benchmarks—and launch the Protocol Landing Page at `http://127.0.0.1:3000/` and Operations Console at `http://127.0.0.1:3000/console`:
 
 ```bash
 pnpm install

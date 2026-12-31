@@ -20,8 +20,8 @@ async function bootstrap() {
   await app.listen(config.apiPort, '127.0.0.1');
   console.log(
     formatJsonLog('INFO', 'api_listening', {
-      url: `http://127.0.0.1:${config.apiPort}`,
-      consoleUrl: `http://127.0.0.1:${config.apiPort}/`,
+      url: `http://127.0.0.1:${config.apiPort}/`,
+      consoleUrl: `http://127.0.0.1:${config.apiPort}/console`,
       network: config.stellarNetwork,
     }),
   );

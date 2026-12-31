@@ -158,12 +158,19 @@ describe('OmniMux HTTP API E2E (NestJS + PostgreSQL 18 omnibus_test)', () => {
     xlmAssetId = aRes.rows[0].id;
   });
 
-  it('serves the Operations Console HTML, OpenAPI spec, health, and enforces role-scoped API keys', async () => {
-    const htmlRes = await fetch(`${baseUrl}/`);
-    expect(htmlRes.status).toBe(200);
-    const html = await htmlRes.text();
-    expect(html).toContain('OmniMux');
-    expect(html).toContain('dialog-beneficiary');
+  it('serves the Landing Page (/), Operations Console (/console), OpenAPI spec, health, and enforces role-scoped API keys', async () => {
+    const landingRes = await fetch(`${baseUrl}/`);
+    expect(landingRes.status).toBe(200);
+    const landingHtml = await landingRes.text();
+    expect(landingHtml).toContain('OmniMux');
+    expect(landingHtml).toContain('muxed-id-input');
+    expect(landingHtml).toContain('href="/console"');
+
+    const consoleRes = await fetch(`${baseUrl}/console/`);
+    expect(consoleRes.status).toBe(200);
+    const consoleHtml = await consoleRes.text();
+    expect(consoleHtml).toContain('OmniMux');
+    expect(consoleHtml).toContain('dialog-beneficiary');
 
     const oaRes = await fetch(`${baseUrl}/v1/openapi.json`);
     expect(oaRes.status).toBe(200);
